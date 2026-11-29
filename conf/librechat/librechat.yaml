@@ -1,0 +1,155 @@
+# =============================================================================
+#  ai-stack — CONFIGURATION LibreChat            (scénario B)
+#  Fichier : ~/ai-stack/conf/librechat/librechat.yaml
+#  Monté en LECTURE SEULE dans le conteneur, sur /app/librechat.yaml
+# =============================================================================
+#
+#  CE QUE CE FICHIER FAIT, ET CE QU'IL NE FAIT PAS
+#  -----------------------------------------------
+#  Il déclare DEUX choses, et rien d'autre :
+#
+#    1. un endpoint personnalisé pointant sur LiteLLM — donc UNE seule porte,
+#       celle par laquelle tout passe déjà (principe n°2) ;
+#    2. un serveur MCP pointant sur la façade du bus — donc les mêmes
+#       capacités que celles dont dispose Open WebUI dans le scénario A.
+#
+#  Il ne déclare AUCUNE clé de fournisseur cloud. LibreChat sait nativement
+#  parler à OpenAI, Anthropic, Google et une douzaine d'autres : les utiliser
+#  ici court-circuiterait la passerelle, donc les enveloppes budgétaires, la
+#  journalisation, le cache et les replis. Un appel qui ne passe pas par
+#  LiteLLM est un appel que rien ne compte (§4.5, niveau −1).
+#
+#  ⚠ SUBSTITUTION DE VARIABLES
+#  ---------------------------
+#  LibreChat remplace `${NOM}` par la variable d'environnement correspondante
+#  du CONTENEUR — pas par celle de votre shell. Toute variable utilisée ici
+#  doit donc figurer dans le bloc `environment:` de compose.librechat.yml.
+#  Une variable absente est remplacée par une chaîne VIDE, sans avertissement :
+#  l'endpoint est alors déclaré avec une clé vide et répond 401 à chaque appel.
+#  Le contrôle n°24 de `verify-coherence.py` vérifie cette correspondance.
+# =============================================================================
+
+#  ⚠ CE NUMÉRO N'EST PAS DÉCORATIF, ET IL N'EST PAS LIBRE.
+#    C'est la version du SCHÉMA de configuration attendue par LibreChat, pas
+#    celle de LibreChat lui-même. La doc de la version livrée (v0.8.7) montre
+#    1.3.5. Un fichier invalide fait sortir LibreChat en code 1 au démarrage —
+#    échec bruyant, donc bon échec : le conteneur ne monte pas, `docker ps` le
+#    montre, et le journal nomme l'erreur de validation.
+#    ⚠ À revoir à chaque montée de LIBRECHAT_IMAGE : un schéma antérieur peut
+#      faire ignorer en silence des clés que la nouvelle version attend.
+version: 1.3.5
+
+cache: true
+
+# -----------------------------------------------------------------------------
+#  INTERFACE
+# -----------------------------------------------------------------------------
+interface:
+  # Les modales de conditions et de confidentialité n'ont aucun sens sur une
+  # instance personnelle : elles occupent l'écran au premier lancement et
+  # demandent d'accepter des conditions qu'on a soi-même écrites.
+  termsOfService:
+    modalAcceptance: false
+
+  # Laisser l'utilisateur composer ses propres prompts et agents : c'est
+  # précisément ce que LibreChat apporte face à Open WebUI (§8.2).
+  privacyPolicy:
+    externalUrl: ''
+  endpointsMenu: true
+  modelSelect: true
+  parameters: true
+  sidePanel: true
+  presets: true
+  prompts: true
+  bookmarks: true
+  multiConvo: true
+  agents: true
+
+# -----------------------------------------------------------------------------
+#  ENDPOINTS — un seul, et c'est le sujet
+# -----------------------------------------------------------------------------
+endpoints:
+  custom:
+    - name: 'ai-stack'
+      # ⚠ L'adresse est celle de LiteLLM VUE DEPUIS LE CONTENEUR, donc via la
+      #   passerelle VM → hôte (§2.4). `localhost` désignerait le conteneur
+      #   LibreChat lui-même, et la panne serait un « connection refused » que
+      #   rien ne relierait au pont Colima.
+      baseURL: 'http://${CONTAINER_HOST_GATEWAY}:${LITELLM_PORT}/v1'
+
+      # La clé virtuelle du profil `chat` — la même que celle d'Open WebUI
+      # dans le scénario A. Même enveloppe, même plafond, même journalisation :
+      # basculer d'un scénario à l'autre ne change RIEN à la comptabilité.
+      apiKey: '${LITELLM_KEY_CHAT}'
+
+      models:
+        # ⚠ `fetch: true` interroge /v1/models au démarrage et récupère les
+        #   dix-neuf alias vivants. On évite ainsi de recopier ici une liste
+        #   qui dériverait de config.yaml — et qui, en dérivant, proposerait
+        #   à l'utilisateur des modèles inexistants (erreur au moment de
+        #   l'envoi, pas au moment du choix).
+        fetch: true
+        # La liste `default` sert de repli si /v1/models est injoignable au
+        # démarrage. Elle ne contient que les alias LOCAUX : si la passerelle
+        # ne répond pas, proposer des voies payantes n'a pas de sens.
+        default:
+          - 'local-chat'
+          - 'local-fast'
+          - 'local-smart'
+          - 'local-moe'
+          - 'local-code'
+          - 'local-vision'
+
+      # Le titre d'une conversation est généré par un appel supplémentaire.
+      # Le confier au plus petit modèle LOCAL évite de payer un titre au tarif
+      # du raisonnement — l'erreur classique, invisible et récurrente.
+      titleConvo: true
+      titleModel: 'local-fast'
+      titleMethod: 'completion'
+
+      # Le résumé de conversation est un second appel silencieux, déclenché
+      # à chaque tour au-delà d'un certain historique. Désactivé : le
+      # garde-fou de contexte (§4.7) traite déjà le débordement, et le faire
+      # deux fois de deux manières différentes rend le comportement illisible.
+      summarize: false
+
+      modelDisplayLabel: 'ai-stack'
+
+      # ⚠ `dropParams` — LiteLLM a déjà `drop_params: true` de son côté (§4.6),
+      #   mais LibreChat envoie `user` sur chaque requête, ce que certains
+      #   backends locaux rejettent AVANT que LiteLLM ne puisse l'écarter.
+      dropParams:
+        - 'user'
+
+# -----------------------------------------------------------------------------
+#  SERVEURS MCP — les capacités du bus, sans en réimplémenter une seule
+# -----------------------------------------------------------------------------
+#
+#  C'est l'équivalent exact de `TOOL_SERVER_CONNECTIONS` côté Open WebUI. La
+#  différence de protocole est absorbée par la façade `ai-bus-mcp`, qui dérive
+#  ses outils du schéma OpenAPI du bus. Ajouter une route au bus la rend
+#  disponible ICI SANS TOUCHER À CE FICHIER.
+mcpServers:
+  ai-stack-bus:
+    type: streamable-http
+    url: 'http://ai-bus-mcp:9101/mcp'
+
+    # ⚠ AUCUNE CLÉ ICI, ET C'EST VOULU.
+    #   La façade porte elle-même la clé du bus et l'ajoute à chaque appel.
+    #   LibreChat n'en a donc jamais connaissance : compromettre l'interface ne
+    #   donne pas accès au bus depuis l'extérieur du réseau Docker. La façade
+    #   n'étant pas publiée sur l'hôte, sa seule surface est ce réseau.
+
+    # Généreux : /image/generate peut légitimement durer plusieurs minutes sur
+    # un M4 Pro, et une transcription dépend de la longueur de l'enregistrement.
+    timeout: 900000
+    initTimeout: 30000
+
+    # `startup: false` — la connexion est établie à la première utilisation.
+    # À `true`, un bus non démarré (profil `ondemand` pour ComfyUI, par
+    # exemple) retarderait le démarrage de LibreChat de tout le délai
+    # d'initialisation, pour une capacité dont on n'a peut-être pas besoin.
+    startup: false
+
+    chatMenu: true
+    serverInstructions: true

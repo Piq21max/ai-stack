@@ -1,0 +1,470 @@
+# =============================================================================
+#  ai-stack — SUPERPOSITION DU SCÉNARIO B : LibreChat à la place d'Open WebUI
+#  Fichier : ~/ai-stack/compose/compose.librechat.yml
+# =============================================================================
+#
+#  COMMENT CE FICHIER S'UTILISE
+#  ----------------------------
+#      docker compose -f compose.yml -f compose.librechat.yml \
+#                     --profile core --profile ui-b up -d
+#
+#  soit, en pratique et sans avoir à s'en souvenir :
+#
+#      AI_STACK_UI="librechat"  dans .env,  puis  ai-manager.sh start containers
+#
+#  ⚠ SUPERPOSITION, PAS EMBRANCHEMENT. Ce fichier n'est pas une copie modifiée
+#    de compose.yml : il n'ajoute que ce que LibreChat exige, et laisse
+#    intactes les six briques partagées (Qdrant, PostgreSQL, Redis, le bus,
+#    AnythingLLM, et les moteurs natifs). Les deux scénarios se démarrent avec
+#    le même CLI, sur la même arborescence, et basculent par UNE variable.
+#
+#    C'est délibéré : maintenir deux arborescences en parallèle garantit
+#    qu'elles divergent, et la divergence se découvre toujours au pire moment.
+#
+#  CE QUE LE SCÉNARIO B AJOUTE, ET SON PRIX
+#  ----------------------------------------
+#      + LibreChat            interface, agents, MCP natif      ~450 Mo
+#      + MongoDB              base de LibreChat, OBLIGATOIRE    ~350 Mo
+#      + ai-bus-mcp           façade MCP du bus                  ~60 Mo
+#      + Meilisearch          recherche de conversations         ~120 Mo (OPTIONNEL)
+#      − Open WebUI           remplacé                          −250 Mo
+#      ──────────────────────────────────────────────────────────────────
+#        surcoût net                                    ~610 Mo (730 avec Meili)
+#
+#  Sur 64 Go, c'est peu. Mais c'est pris sur les 7 Go de marge anti-swap du
+#  profil `chat` (§2.5), et cette marge est ce qui empêche le débit
+#  d'inférence de s'effondrer. Le chiffre est donc à connaître, pas à balayer.
+#
+#  ⚠ CE QUE CETTE SUPERPOSITION NE DÉPLOIE **PAS**, ET POURQUOI
+#  -----------------------------------------------------------
+#  Le docker-compose officiel de LibreChat embarque deux services de plus :
+#
+#      vectordb   pgvector/pgvector    base vectorielle dédiée
+#      rag_api    librechat-rag-api    pipeline RAG de LibreChat
+#
+#  Ils sont ÉCARTÉS, et ce refus est la décision structurante du scénario B.
+#  Les déployer donnerait à la stack DEUX bases vectorielles (Qdrant et
+#  pgvector), DEUX corpus documentaires sans recouvrement, et DEUX pipelines
+#  d'embedding. Un document ingéré par LibreChat serait invisible à
+#  AnythingLLM, aux agents et à n8n — c'est-à-dire exactement le cloisonnement
+#  que le principe n°6 et le bus existent pour supprimer.
+#
+#  À la place, LibreChat consomme le bus par MCP (service `ai-bus-mcp`).
+#  Le raisonnement complet, ce que l'on perd au passage et à quelles
+#  conditions revenir dessus : **ADR-006**.
+# =============================================================================
+
+
+# =============================================================================
+#  ANCRES — REDÉFINIES ICI, ET CE N'EST PAS UNE NÉGLIGENCE
+# =============================================================================
+#
+#  ⚠ UNE ANCRE YAML NE TRAVERSE PAS LES FICHIERS.
+#    `x-common: &common` est déclarée dans compose.yml. On pourrait croire
+#    qu'un fichier de superposition, fusionné avec lui, y a accès. C'est faux :
+#    Compose analyse CHAQUE fichier comme un document YAML indépendant AVANT de
+#    les fusionner. Vérification faite :
+#
+#        $ docker compose -f base.yml -f overlay.yml config
+#        yaml: line 3: unknown anchor 'common' referenced
+#
+#    L'échec est heureusement bruyant et immédiat — mais il impose de
+#    redéfinir ici les mêmes politiques. Cette duplication est SUBIE, pas
+#    choisie, et c'est exactement le genre de duplication qui dérive : on
+#    modifie la politique de journaux dans compose.yml et on oublie celle-ci,
+#    puis un conteneur écrit sans limite pendant des mois.
+#
+#    → Le contrôle n°23 de `verify-coherence.py` compare les deux blocs et
+#      échoue s'ils divergent. La duplication reste, sa dérive n'est plus
+#      possible en silence.
+#
+#  ⚠ SECOND PIÈGE, DISTINCT ET PLUS SOURNOIS : `<<:` NE FUSIONNE PAS `environment`.
+#
+#    L'ancre `x-common-b` porte `environment: {TZ: …}`. Un service qui écrit
+#    `<<: *common` PUIS son propre bloc `environment:` ne les additionne PAS :
+#    en YAML, la clé explicite l'emporte sur la clé fusionnée. Le bloc du
+#    service REMPLACE celui de l'ancre, et TZ disparaît.
+#
+#    C'est silencieux de bout en bout : le conteneur démarre, tout fonctionne,
+#    et ses horodatages sont simplement en UTC au lieu du fuseau configuré.
+#    On ne s'en aperçoit qu'en corrélant les journaux d'un conteneur avec ceux
+#    de l'hôte — c'est-à-dire pendant un incident, au moment où une heure de
+#    décalage coûte le plus cher.
+#
+#    Et l'ancre AFFIRME le contraire, par son commentaire « horodatages
+#    cohérents entre l'hôte macOS et les conteneurs Linux ». C'est exactement
+#    le motif d'ADR-005 : une documentation qui promet ce que le code ne tient
+#    pas.
+#
+#    compose.yml contourne le piège en RÉPÉTANT `TZ: ${AI_STACK_TZ}` dans
+#    chaque bloc `environment`. Cette superposition fait de même, et le
+#    contrôle n°26 vérifie que plus aucun service n'y échappe — dans les DEUX
+#    fichiers.
+# =============================================================================
+
+x-logging-b: &default-logging
+  driver: ${DOCKER_LOG_DRIVER}
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE}
+    max-file: "${DOCKER_LOG_MAX_FILE}"
+    labels: "com.aistack.service"
+
+x-restart-b: &default-restart
+  restart: unless-stopped
+
+x-hostgw-b: &host-gateway
+  extra_hosts:
+    - "${CONTAINER_HOST_GATEWAY}:host-gateway"
+
+x-security-b: &default-security
+  security_opt:
+    - no-new-privileges:true
+
+x-common-b: &common
+  <<: [*default-restart, *host-gateway, *default-security]
+  logging: *default-logging
+  environment:
+    TZ: ${AI_STACK_TZ}
+
+
+services:
+
+  # ===========================================================================
+  #  LibreChat — l'interface du scénario B
+  # ===========================================================================
+  librechat:
+    <<: *common
+    image: ${LIBRECHAT_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-librechat
+    profiles: ["ui-b"]
+
+    ports:
+      # Adresse d'écoute EXPLICITE : sans elle, Docker publierait sur 0.0.0.0,
+      # donc sur le Wi-Fi et l'Ethernet. Même règle que tout le reste (§5.4).
+      - "${LIBRECHAT_BIND}:${LIBRECHAT_PORT}:3080"
+
+    #  ⚠ `frontend` + `librechat-data`, ET SURTOUT PAS `backend`.
+    #
+    #    LibreChat a besoin de deux choses : joindre LiteLLM sur l'hôte et la
+    #    façade MCP (`frontend`), et joindre SA base Mongo. La solution
+    #    évidente — poser Mongo sur `backend` avec les autres bases — ferait de
+    #    LibreChat le TROISIÈME service à cheval sur les deux réseaux, aux
+    #    côtés d'AnythingLLM et du bus. Or §5.5 pose que toute demande d'un
+    #    troisième pont doit être refusée par défaut : chaque pont est une
+    #    brèche potentielle dans l'isolation de Qdrant et de PostgreSQL.
+    #
+    #    Et le pont serait injustifié : LibreChat n'a AUCUN besoin de Qdrant
+    #    (le bus s'en charge) ni de PostgreSQL (c'est la base de LiteLLM). Lui
+    #    ouvrir `backend` lui donnerait accès à deux bases qui ne le regardent
+    #    pas, pour joindre une troisième.
+    #
+    #    D'où un réseau dédié, lui aussi `internal: true` : Mongo reste sans
+    #    route vers Internet, et la surface d'exposition n'augmente pas d'un
+    #    octet côté `backend`.
+    networks:
+      - frontend
+      - librechat-data
+
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      ai-bus-mcp:
+        condition: service_started
+
+    environment:
+      #  ⚠ TZ EST RÉPÉTÉ ICI, ET CE N'EST PAS REDONDANT : voir le bloc des
+      #    ancres. `<<: *common` ne fusionne pas `environment`, il est REMPLACÉ
+      #    par ce bloc-ci. Sans cette ligne, le conteneur tourne en UTC et ses
+      #    journaux cessent d'être corrélables avec ceux de l'hôte.
+      TZ: ${AI_STACK_TZ}
+
+      # --- Identité et écoute ------------------------------------------------
+      HOST: "0.0.0.0"          # DANS le conteneur : correct et sans risque,
+      PORT: "3080"             # la publication ci-dessus borne l'exposition.
+      DOMAIN_CLIENT: "http://${LIBRECHAT_BIND}:${LIBRECHAT_PORT}"
+      DOMAIN_SERVER: "http://${LIBRECHAT_BIND}:${LIBRECHAT_PORT}"
+
+      # --- Base de données ---------------------------------------------------
+      #  ⚠ AUTHENTIFIÉE, contrairement au compose officiel de LibreChat qui
+      #    lance `mongod --noauth`. Voir le service mongodb plus bas.
+      MONGO_URI: "mongodb://${MONGO_USER}:${MONGO_PASSWORD}@mongodb:27017/LibreChat?authSource=admin"
+
+      # --- Secrets ------------------------------------------------------------
+      #  Générés par `ai-manager.sh secrets init`. CREDS_KEY et CREDS_IV ont
+      #  des longueurs IMPOSÉES (64 et 32 caractères hexadécimaux) : une
+      #  longueur fausse fait échouer le déchiffrement des identifiants
+      #  stockés, pas le démarrage — la panne apparaît donc à l'usage.
+      JWT_SECRET: ${LIBRECHAT_JWT_SECRET}
+      JWT_REFRESH_SECRET: ${LIBRECHAT_JWT_REFRESH_SECRET}
+      CREDS_KEY: ${LIBRECHAT_CREDS_KEY}
+      CREDS_IV: ${LIBRECHAT_CREDS_IV}
+
+      # --- Inscription --------------------------------------------------------
+      #  Ouverte au PREMIER démarrage pour créer le compte propriétaire, puis
+      #  à refermer. Le rappel est dans la procédure d'installation (§8.4) :
+      #  une interface d'inscription ouverte sur le mesh VPN est une invitation.
+      ALLOW_REGISTRATION: ${LIBRECHAT_ALLOW_REGISTRATION}
+      ALLOW_EMAIL_LOGIN: "true"
+      ALLOW_SOCIAL_LOGIN: "false"
+
+      # --- Recherche de conversations ----------------------------------------
+      #  Meilisearch est OPTIONNEL. `SEARCH=false` par défaut : 120 Mo pour
+      #  retrouver une conversation, c'est un arbitrage à faire en connaissance
+      #  de cause, pas un défaut à subir.
+      SEARCH: ${LIBRECHAT_SEARCH}
+      MEILI_HOST: "http://meilisearch:7700"
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+
+      # --- RAG ----------------------------------------------------------------
+      #  ⚠ VOLONTAIREMENT VIDE — VOIR ADR-006.
+      #    Renseigner RAG_API_URL activerait le pipeline documentaire propre à
+      #    LibreChat, avec sa base pgvector séparée. Le corpus de la stack
+      #    reste dans Qdrant, atteignable par le bus via MCP, donc partagé avec
+      #    AnythingLLM, les agents et n8n.
+      RAG_API_URL: ""
+
+      # --- Le seul fournisseur de modèles : notre passerelle ------------------
+      #  Aucune clé de fournisseur n'est déclarée ici. LibreChat ne connaît que
+      #  LiteLLM, et LiteLLM arbitre les deux voies (§4). C'est le principe n°2
+      #  appliqué à la lettre : une seule porte d'entrée.
+      LITELLM_KEY_CHAT: ${LITELLM_KEY_CHAT}
+      AIBUS_API_KEY: ${AIBUS_API_KEY}
+
+      #  ⚠ CES DEUX-LÀ SONT LUES PAR librechat.yaml, PAS PAR LibreChat LUI-MÊME.
+      #    Le fichier de configuration y écrit `${CONTAINER_HOST_GATEWAY}` et
+      #    `${LITELLM_PORT}` pour composer l'URL de la passerelle. LibreChat
+      #    substitue ces marqueurs depuis l'environnement DU CONTENEUR.
+      #    Absentes, elles sont remplacées par une chaîne VIDE sans le moindre
+      #    avertissement : `baseURL` devient « http://:/v1 », chaque appel
+      #    échoue, et le message affiché ne mentionne ni l'une ni l'autre.
+      #    Le contrôle n°24 vérifie que tout `${...}` de librechat.yaml a bien
+      #    sa contrepartie ici.
+      CONTAINER_HOST_GATEWAY: ${CONTAINER_HOST_GATEWAY}
+      LITELLM_PORT: ${LITELLM_PORT}
+
+      # Désactive explicitement les fournisseurs directs. Sans cela, LibreChat
+      # affiche des endpoints vides que l'utilisateur croit configurables.
+      ENDPOINTS: "custom"
+
+      CONFIG_PATH: "/app/librechat.yaml"
+
+    volumes:
+      #  Configuration en LECTURE SEULE : c'est un fichier de la stack, pas un
+      #  état applicatif. Le monter en écriture laisserait le conteneur le
+      #  réécrire, et la source de vérité passerait du dépôt au volume.
+      - ${AI_STACK_CONF}/librechat/librechat.yaml:/app/librechat.yaml:ro
+      - ${AI_STACK_DATA}/librechat/images:/app/client/public/images
+      - ${AI_STACK_DATA}/librechat/uploads:/app/uploads
+      - ${AI_STACK_DATA}/librechat/logs:/app/api/logs
+
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:3080/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # ===========================================================================
+  #  MongoDB — dépendance OBLIGATOIRE de LibreChat
+  # ===========================================================================
+  #
+  #  ⚠ C'EST LE COÛT STRUCTUREL DU SCÉNARIO B, ET IL N'EST PAS NÉGOCIABLE.
+  #    LibreChat y stocke ses conversations, ses comptes, ses agents et ses
+  #    presets. Aucun mode « sans base » n'existe. La stack passe donc de deux
+  #    bases (PostgreSQL pour LiteLLM, Qdrant pour les vecteurs) à trois, avec
+  #    trois moteurs de stockage à sauvegarder, surveiller et mettre à jour.
+  #
+  #  ⚠ ET IL TOURNE AVEC AUTHENTIFICATION, contrairement au compose officiel.
+  #    Celui-ci lance `mongod --noauth`, ce qui est défendable dans un réseau
+  #    Docker isolé. Nous ne suivons pas, pour deux raisons :
+  #
+  #      · les deux autres bases de la stack (PostgreSQL, Qdrant) sont
+  #        authentifiées. Une base qui ne l'est pas au milieu de deux qui le
+  #        sont est une exception que personne ne remarquera dans six mois ;
+  #      · l'authentification est ce qui rend `mongodump` scriptable avec des
+  #        identifiants explicites plutôt qu'avec un accès implicite — voir
+  #        backup.sh.
+  #
+  #    (Ce commentaire disait « nous plaçons Mongo sur backend » : c'était vrai
+  #    d'une version antérieure de ce fichier. Mongo vit désormais sur son
+  #    propre réseau `librechat-data`, pour ne pas faire de LibreChat un
+  #    troisième pont vers les bases isolées — voir le service librechat.)
+  mongodb:
+    <<: *common
+    image: ${MONGO_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-mongodb
+    profiles: ["ui-b"]
+
+    # AUCUN port publié : Mongo n'est joignable que depuis le réseau interne,
+    # exactement comme Qdrant. Le débogage passe par `docker exec`.
+    #
+    # Sur `librechat-data` et non `backend` : voir le commentaire du service
+    # librechat ci-dessus. Mongo n'a rien à faire aux côtés de Qdrant et de
+    # PostgreSQL — un seul consommateur, donc un seul réseau.
+    networks:
+      - librechat-data
+
+    environment:
+      TZ: ${AI_STACK_TZ}          # voir le bloc des ancres : `<<:` ne le fusionne pas
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_USER}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_PASSWORD}
+      MONGO_INITDB_DATABASE: "LibreChat"
+
+    volumes:
+      #  ⚠ MONGO_INITDB_* NE S'APPLIQUE QUE SUR UN RÉPERTOIRE DE DONNÉES VIDE.
+      #    L'image ne crée le compte administrateur qu'au TOUT PREMIER
+      #    démarrage. Conséquence à connaître : si ce volume contient déjà une
+      #    base créée sans authentification — parce qu'on aurait essayé le
+      #    compose officiel de LibreChat avant celui-ci — l'ajout de `--auth`
+      #    verrouille l'accès sans qu'aucun compte n'existe. Mongo démarre,
+      #    refuse toutes les connexions, et le message ne dit pas que la cause
+      #    est un volume préexistant.
+      #    → Dans ce cas : arrêter, déplacer data/mongodb, redémarrer.
+      - ${AI_STACK_DATA}/mongodb:/data/db
+
+    #  `--wiredTigerCacheSizeGB` : sans cette borne, MongoDB s'octroie par
+    #  défaut la moitié de la RAM VISIBLE moins 1 Go. Dans une VM Colima de
+    #  8 Go il réserverait donc ~3 Go — pour une base qui contiendra des
+    #  conversations, soit quelques dizaines de mégaoctets. C'est le réglage
+    #  qui décide si le scénario B coûte 350 Mo ou 3 Go.
+    command: ["mongod", "--auth", "--wiredTigerCacheSizeGB", "${MONGO_CACHE_GB}"]
+
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval 'db.adminCommand({ping:1}).ok' || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 40s
+
+  # ===========================================================================
+  #  ai-bus-mcp — la façade qui rend le bus consommable par LibreChat
+  # ===========================================================================
+  #
+  #  Open WebUI consomme des serveurs d'outils OpenAPI ; LibreChat consomme du
+  #  MCP. C'est la seule incompatibilité réelle entre les deux scénarios.
+  #
+  #  Ce service ne réimplémente RIEN : il dérive ses outils du schéma OpenAPI
+  #  que le bus publie déjà (voir services/ai-bus-mcp/server.py). Ajouter une
+  #  route au bus la rend disponible dans les deux scénarios sans toucher à
+  #  cette façade.
+  ai-bus-mcp:
+    <<: *common
+    build:
+      context: ${AI_STACK_ROOT}/services/ai-bus-mcp
+      dockerfile: Dockerfile
+    image: ${AI_STACK_PROJECT}/ai-bus-mcp:1.0.0
+    container_name: ${AI_STACK_PROJECT}-ai-bus-mcp
+    profiles: ["ui-b"]
+
+    #  `frontend` SEULEMENT. La façade parle au bus, le bus parle à Qdrant.
+    #  Lui donner `backend` ferait un second pont vers les bases isolées, sans
+    #  aucun besoin — et chaque pont est une brèche potentielle (§5.5).
+    networks:
+      - frontend
+
+    depends_on:
+      ai-bus:
+        condition: service_healthy
+
+    environment:
+      TZ: ${AI_STACK_TZ}          # voir le bloc des ancres : `<<:` ne le fusionne pas
+      #  Adresse du bus VUE DU RÉSEAU DOCKER, pas celle publiée sur l'hôte.
+      AIBUS_URL: "http://ai-bus:8000"
+      AIBUS_API_KEY: ${AIBUS_API_KEY}
+      AIBUS_MCP_BIND: "0.0.0.0"
+      AIBUS_MCP_PORT: "9101"
+      AIBUS_MCP_SCHEMA_TIMEOUT: ${AIBUS_MCP_SCHEMA_TIMEOUT}
+
+    #  AUCUN port publié sur l'hôte : seul LibreChat, sur le même réseau, a
+    #  besoin de l'atteindre. L'exposer donnerait un accès non authentifié aux
+    #  capacités du bus depuis la machine.
+    expose:
+      - "9101"
+
+    #  ⚠ CETTE SONDE NE VÉRIFIE QUE LE PORT, ET C'EST SUFFISANT **ICI** —
+    #    contrairement à la règle générale de cette stack (§6.11 : « ces sondes
+    #    font de vrais appels, pas des ping »).
+    #
+    #    La raison est dans server.py : la façade REFUSE DE DÉMARRER si elle ne
+    #    peut pas lire le schéma du bus ou si celui-ci ne déclare aucune route.
+    #    Elle sort alors en 69, 70 ou 77 et le conteneur redémarre en boucle.
+    #    Un processus vivant qui écoute implique donc qu'il a dérivé ses outils :
+    #    l'état « démarré mais sans outil » n'existe pas.
+    #
+    #    Si un jour server.py se mettait à démarrer en mode dégradé, cette
+    #    sonde deviendrait un contrôle incapable d'échouer et il faudrait
+    #    l'approfondir. Le lien est écrit des deux côtés pour que la question se
+    #    pose au bon moment.
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import socket,sys; s=socket.socket(); s.settimeout(3); sys.exit(s.connect_ex(('127.0.0.1',9101)))\""]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 45s
+
+  # ===========================================================================
+  #  Meilisearch — OPTIONNEL : recherche dans l'historique des conversations
+  # ===========================================================================
+  #
+  #  Profil distinct `ui-b-search` : il ne démarre QUE si on le demande
+  #  explicitement. 120 Mo en permanence pour retrouver une conversation est un
+  #  arbitrage légitime — dans les deux sens — mais il doit être fait en
+  #  connaissance de cause, pas hérité d'un fichier d'exemple.
+  #
+  #      LIBRECHAT_SEARCH="true"  dans .env  →  ai-manager.sh start librechat-search
+  #
+  #  ⚠ Si SEARCH vaut "true" sans que ce service tourne, LibreChat journalise
+  #    des erreurs de connexion à chaque message. `doctor librechat` vérifie
+  #    la cohérence des deux — c'est un contrôle qui peut échouer (ADR-005).
+  meilisearch:
+    <<: *common
+    image: ${MEILI_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-meilisearch
+    profiles: ["ui-b-search"]
+
+    networks:
+      - frontend
+
+    environment:
+      TZ: ${AI_STACK_TZ}          # voir le bloc des ancres : `<<:` ne le fusionne pas
+      MEILI_MASTER_KEY: ${MEILI_MASTER_KEY}
+      MEILI_NO_ANALYTICS: "true"     # aucune télémétrie sortante
+      MEILI_ENV: "production"
+
+    volumes:
+      - ${AI_STACK_DATA}/meilisearch:/meili_data
+
+    expose:
+      - "7700"
+
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:7700/health || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+
+# =============================================================================
+#  RÉSEAU DÉDIÉ AU COUPLE LibreChat ↔ MongoDB
+# =============================================================================
+#
+#  Pourquoi un TROISIÈME réseau plutôt que de réutiliser `backend` : voir le
+#  commentaire du service `librechat`. En résumé — réutiliser `backend`
+#  obligerait à faire de LibreChat un pont vers les bases isolées de la stack,
+#  alors qu'il n'a besoin d'aucune d'elles. Un réseau à deux membres coûte une
+#  définition de six lignes et ne fait grandir aucune surface existante.
+#
+#  `internal: true` comme `backend` : MongoDB ne peut pas initier de connexion
+#  vers Internet, même compromis. Garantie du noyau, pas règle de pare-feu.
+# =============================================================================
+networks:
+  librechat-data:
+    name: ${COMPOSE_NETWORK_NAME}-librechat
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${COMPOSE_NETWORK_SUBNET_LIBRECHAT}
+    driver_opts:
+      com.docker.network.bridge.name: br-aistack-lc

@@ -1,0 +1,1398 @@
+# =============================================================================
+#  LiteLLM Proxy — CONFIGURATION DE LA PASSERELLE UNIQUE
+#  Fichier : ~/ai-stack/conf/litellm/config.yaml
+# =============================================================================
+#
+#  RÔLE
+#  ----
+#  LiteLLM est le SEUL point par lequel un token entre ou sort de la stack.
+#  Aucun client (Open WebUI, AnythingLLM, n8n, CrewAI, ComfyUI, un script)
+#  n'appelle Ollama, MLX ou OpenRouter en direct. Conséquences :
+#
+#    * un seul endroit où changer de modèle              → agilité
+#    * un seul endroit où compter les jetons et l'argent → maîtrise du coût
+#    * un seul endroit où journaliser                    → auditabilité
+#    * un seul endroit où appliquer un plafond           → garde-fou financier
+#    * un seul format d'API (OpenAI) côté client         → interchangeabilité
+#
+#  PRINCIPE DE NOMMAGE DES ALIAS
+#  -----------------------------
+#  Les clients ne connaissent QUE des noms fonctionnels, jamais des noms de
+#  modèles réels :
+#
+#      local-fast    petit modèle réflexe, latence minimale
+#      local-chat    conversation par défaut
+#      local-smart   raisonnement lourd, sollicité explicitement
+#      local-moe     MoE : qualité d'un gros modèle, vitesse d'un petit
+#      local-code    spécialisé code
+#      local-vision  multimodal (images)
+#      local-embed   vectorisation (RAG)
+#      local-rerank  réordonnancement des passages (RAG)
+#      local-stt     transcription  : audio → texte   (mlx-audio, Metal)
+#      local-tts     synthèse vocale : texte → audio  (mlx-audio, Metal)
+#      mlx-fast      même rôle que local-chat mais servi par MLX (comparatif)
+#      cloud-smart   raisonnement lourd, haut de gamme
+#      cloud-cheap   volume, tâches simples, appels d'outils en série
+#      cloud-longctx contexte très long (200 pages d'un coup)
+#      cloud-vision  multimodal cloud
+#      cloud-turbo   débit extrême (>500 jetons/s) — matériel spécialisé
+#      cloud-open    profondeur du catalogue open-source, à bas coût
+#      cloud-lab     nouveautés expérimentales, dès leur publication
+#      cloud-enterprise  modèles exclusifs des géants du cloud
+#
+#  Changer de modèle sous-jacent = éditer ~/ai-stack/.env, PAS ce fichier.
+#
+#  UN ALIAS, PLUSIEURS FOURNISSEURS  (ce qui a changé en v1.4)
+#  -----------------------------------------------------------
+#  Un alias n'est plus forcément UN modèle chez UN fournisseur. Plusieurs
+#  entrées `model_list` peuvent porter le MÊME `model_name` : LiteLLM les
+#  traite alors comme un GROUPE DE DÉPLOIEMENTS et répartit la charge entre
+#  elles. C'est le mécanisme natif de redondance :
+#
+#      requête sur `cloud-smart`
+#          │
+#          ├─→ déploiement A (OpenRouter)     ← poids 9 : porte le trafic
+#          └─→ déploiement B (AI/ML API)      ← poids 1 : maintient l'alternative vivante
+#
+#      Si A échoue, LiteLLM RÉESSAIE SUR B AVANT de descendre dans
+#      `fallbacks` (SECTION 3). Le repli vers le local ne survient donc
+#      que si TOUS les pairs du groupe sont tombés.
+#
+#  Conséquence pour le client : rien ne change. Il demande `cloud-smart`.
+#  Il ne sait pas — et n'a pas à savoir — quel fournisseur a répondu.
+#
+#  ⚠ ET LE COÛT DANS TOUT ÇA ? Deux fournisseurs, deux grilles tarifaires,
+#    donc un coût par jeton qui varie selon celui qui répond. Ce n'est PAS un
+#    problème ici, et c'est structurel : l'enveloppe d'un client
+#    (`model_max_budget`, SECTION 5) est libellée EN DOLLARS, pas en jetons.
+#    Le fournisseur qui répond change donc COMBIEN DE JETONS on obtient pour
+#    l'enveloppe — jamais COMBIEN ON PAIE. Le plafond tient dans tous les cas.
+#    C'est ce qui rend les recouvrements de catalogue entre fournisseurs sans
+#    danger : on peut en ajouter autant qu'on veut.
+#
+#  SYNTAXE DES VARIABLES
+#  ---------------------
+#  `os.environ/NOM` demande à LiteLLM de lire la variable d'environnement au
+#  démarrage. Le wrapper scripts/start-litellm.sh exporte tout le contenu de
+#  .env avant de lancer le proxy — aucune valeur n'est donc écrite en dur ici.
+#
+#  RECHARGEMENT
+#  ------------
+#      ai-manager.sh restart litellm
+#
+# =============================================================================
+
+
+# =============================================================================
+#  SECTION 1 — CATALOGUE DES MODÈLES
+# =============================================================================
+#  Chaque entrée associe un ALIAS PUBLIC (model_name) à une CIBLE RÉELLE
+#  (litellm_params.model). Plusieurs entrées peuvent partager le même alias :
+#  LiteLLM les traite alors comme un groupe de déploiements et répartit la
+#  charge entre elles selon `routing_strategy`.
+# =============================================================================
+
+model_list:
+
+  # ---------------------------------------------------------------------------
+  # 1.1  MODÈLES LOCAUX — Ollama (bare-metal, Metal, 127.0.0.1:11434)
+  # ---------------------------------------------------------------------------
+  # Le préfixe `ollama_chat/` (et non `ollama/`) indique à LiteLLM d'utiliser
+  # l'endpoint /api/chat d'Ollama, qui applique correctement le gabarit de
+  # conversation du modèle. `ollama/` utilise /api/generate et donne de moins
+  # bons résultats sur les modèles instruits.
+  # ---------------------------------------------------------------------------
+
+  - model_name: local-fast
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_FAST   # ex: ollama_chat/qwen3:4b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST      # http://127.0.0.1:11434
+      # Le premier appel peut inclure le chargement du modèle en mémoire
+      # unifiée (plusieurs secondes). 120 s couvre ce cas sans masquer un
+      # blocage réel.
+      timeout: 120
+      # Aucune clé n'est nécessaire côté Ollama, mais LiteLLM exige un
+      # placeholder non vide pour les providers OpenAI-like.
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      # Coût nul : c'est ce qui rend le tableau de bord des dépenses lisible.
+      # Toute ligne à 0,00 $ = calcul local ; toute ligne > 0 = sortie cloud.
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      max_input_tokens: 32768
+      # Métadonnée libre, exploitée par la supervision et par `budget`.
+      ais_tier: local
+
+  - model_name: local-chat
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_CHAT   # ex: ollama_chat/qwen3:14b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      timeout: 300
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      max_input_tokens: 32768
+      ais_tier: local
+
+  - model_name: local-smart
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_SMART  # ex: ollama_chat/qwen3:32b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      # Un 32B Q4 génère ~10-12 jetons/s sur M4 Pro : une réponse longue peut
+      # dépasser 5 minutes. On monte donc franchement le timeout.
+      timeout: 900
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      max_input_tokens: 32768
+      ais_tier: local
+
+  - model_name: local-moe
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_MOE    # ex: ollama_chat/qwen3:30b-a3b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      timeout: 300
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      max_input_tokens: 32768
+      ais_tier: local
+
+  - model_name: local-code
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_CODE   # ex: ollama_chat/qwen2.5-coder:14b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      timeout: 300
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      max_input_tokens: 32768
+      ais_tier: local
+
+  - model_name: local-vision
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_VISION # ex: ollama_chat/qwen2.5vl:7b
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      timeout: 300
+      api_key: "ollama-local"
+    model_info:
+      mode: chat
+      supports_vision: true
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  # ---- Vectorisation : la brique la plus sollicitée du RAG -------------------
+  # Une ingestion de 500 pages, c'est des milliers d'appels d'embedding. Les
+  # faire passer par LiteLLM permet de les compter, de les mettre en cache et
+  # surtout d'EMPÊCHER qu'ils partent chez un fournisseur cloud par erreur.
+  - model_name: local-embed
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OLLAMA_EMBED  # ex: ollama/bge-m3
+      api_base: os.environ/OLLAMA_URL_FROM_HOST
+      timeout: 120
+      api_key: "ollama-local"
+    model_info:
+      mode: embedding
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  # ---- Reranking : cross-encoder servi par llama.cpp sur Metal --------------
+  # Le provider `infinity/` fait parler à LiteLLM le dialecte /rerank standard
+  # (query + documents → scores). llama-server --reranking expose la même
+  # forme de requête/réponse.
+  # VALIDATION OBLIGATOIRE après installation :
+  #     ai-manager.sh doctor rerank
+  # Si l'appel échoue, retirez cette entrée et faites appeler llama-server en
+  # direct par la couche RAG (RERANK_URL_FROM_HOST).
+  - model_name: local-rerank
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_RERANK        # ex: infinity/bge-reranker-v2-m3
+      api_base: os.environ/RERANK_URL_FROM_HOST      # http://127.0.0.1:8082
+      timeout: 120
+      api_key: "llamacpp-local"
+    model_info:
+      mode: rerank
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  # ---- Audio : transcription et synthèse vocale, sur Metal -------------------
+  #
+  # ⭐ L'AUDIO ENTRE PAR LA MÊME PORTE QUE LE TEXTE.
+  #
+  # mlx-audio parlant nativement l'API OpenAI (`/v1/audio/transcriptions` et
+  # `/v1/audio/speech`), la modalité audio n'est PAS un cas particulier : elle
+  # traverse LiteLLM comme n'importe quel modèle, avec le même comptage, les
+  # mêmes clés virtuelles et le même plafond par client.
+  #
+  # C'est ce qui permet de croiser les modalités sans plomberie ad hoc :
+  # transcrire une réunion, résumer la transcription, chercher dans le corpus
+  # et lire la réponse à voix haute est une suite d'appels au MÊME endpoint,
+  # avec la MÊME clé.
+  - model_name: local-stt
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_STT        # ex: openai/mlx-community/whisper-…
+      api_base: os.environ/AUDIO_URL_FROM_HOST    # http://127.0.0.1:8083/v1
+      api_key: "audio-local"
+      # Une heure d'enregistrement peut demander plusieurs minutes.
+      timeout: 900
+    model_info:
+      mode: audio_transcription
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  - model_name: local-tts
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_TTS        # ex: openai/mlx-community/Kokoro-…
+      api_base: os.environ/AUDIO_URL_FROM_HOST
+      api_key: "audio-local"
+      timeout: 300
+    model_info:
+      mode: audio_speech
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  # ---------------------------------------------------------------------------
+  # 1.2  MODÈLE LOCAL — MLX LM (bare-metal, 127.0.0.1:8081)
+  # ---------------------------------------------------------------------------
+  # MLX est le framework d'Apple : il exploite la mémoire unifiée sans copie et
+  # se montre souvent plus rapide qu'Ollama à quantification équivalente. On le
+  # déclare en parallèle d'Ollama pour pouvoir comparer, et parce qu'il sert de
+  # SECOURS LOCAL : si Ollama tombe, la stack ne bascule pas immédiatement sur
+  # du cloud payant.
+  # mlx_lm.server parle nativement le protocole OpenAI → provider `openai/`
+  # avec api_base personnalisé.
+  # ---------------------------------------------------------------------------
+  - model_name: mlx-fast
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_MLX           # ex: openai/mlx-community/...
+      api_base: os.environ/MLX_URL_FROM_HOST_V1      # http://127.0.0.1:8081/v1
+      api_key: "mlx-local"
+      timeout: 300
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0
+      output_cost_per_token: 0.0
+      ais_tier: local
+
+  # ---------------------------------------------------------------------------
+  # 1.3  MODÈLES CLOUD — LA SECONDE VOIE, PAS UN SECOURS
+  # ---------------------------------------------------------------------------
+  # ⚠ Ces modèles sont des citoyens de première classe, au même rang que les
+  #   moteurs locaux. Ils ne sont pas « ce qui reste quand le local tombe ».
+  #
+  # POURQUOI DEUX VOIES PLUTÔT QU'UNE
+  # ---------------------------------
+  # Local et cloud ne savent pas faire les mêmes choses :
+  #
+  #   Le LOCAL apporte              Le CLOUD apporte
+  #   ─────────────────             ────────────────
+  #   confidentialité absolue       raisonnement lourd
+  #   coût nul, volume illimité     contexte > 128k jetons
+  #   latence stable, hors-ligne    multimodal avancé
+  #   aucune dépendance externe     fraîcheur des connaissances
+  #
+  # ET SURTOUT, sur CETTE machine : un appel cloud NE CONSOMME AUCUNE MÉMOIRE
+  # UNIFIÉE. Pendant qu'un 32B local immobilise 23 Go et occupe le GPU, un
+  # appel cloud simultané coûte 0 Go. Les deux voies peuvent donc travailler
+  # EN PARALLÈLE — un agent de fond sur le cloud, l'humain sur le GPU local —
+  # ce qui serait impossible avec deux modèles locaux.
+  #
+  # COMMENT ILS SONT ATTEINTS
+  # -------------------------
+  #   1. DIRECTEMENT, par choix du client ou de l'utilisateur — c'est le cas
+  #      normal, et de loin le plus fréquent ;
+  #   2. par les replis de PANNE de la SECTION 3 (symétriques : le cloud sert
+  #      de secours au local, et réciproquement) ;
+  #   3. par `context_window_fallbacks`, quand la requête dépasse la fenêtre
+  #      d'un modèle local.
+  #
+  # COMMENT LEUR COÛT EST MAÎTRISÉ
+  # ------------------------------
+  # Pas en fermant le robinet, mais en donnant à CHAQUE CLIENT son enveloppe
+  # par modèle (`model_max_budget`) et sa règle de dégradation
+  # (`budget_fallbacks`). Voir la SECTION 5. C'est ce qui permet d'ouvrir le
+  # cloud largement sans jamais craindre la facture.
+  #
+  # ═══════════════════════════════════════════════════════════════════════════
+  #  COMMENT LE PRIX EST CONNU — À LIRE AVANT D'AJOUTER UN FOURNISSEUR
+  # ═══════════════════════════════════════════════════════════════════════════
+  #  Tout le dispositif de maîtrise du coût (enveloppes, dégradation, alertes,
+  #  garde-fou global) repose sur UNE hypothèse : LiteLLM sait ce que coûte
+  #  l'appel qu'il vient de passer. Si cette hypothèse tombe, TOUT tombe —
+  #  et sans le moindre message d'erreur.
+  #
+  #  CE QUE FAIT LITELLM QUAND IL NE CONNAÎT PAS LE PRIX D'UN MODÈLE :
+  #  il n'échoue pas. Il enregistre la dépense à ZÉRO.
+  #  (source : litellm/litellm_core_utils/litellm_logging.py — l'échec du
+  #   calcul de coût est capturé, journalisé en debug, et renvoie None.)
+  #
+  #  Autrement dit : un modèle sans prix déclaré est un modèle À BUDGET
+  #  ILLIMITÉ. L'enveloppe ne descend jamais, `budget_fallbacks` ne se
+  #  déclenche jamais, le garde-fou global n'est jamais atteint, et
+  #  `ai-manager.sh budget` affiche 0,00 $ pendant que le fournisseur facture.
+  #  C'est LE risque majeur introduit par l'ouverture multi-fournisseurs.
+  #
+  #  D'OÙ LA RÈGLE, SANS EXCEPTION :
+  #    · OpenRouter → prix NON déclaré ici. LiteLLM connaît sa grille et
+  #      calcule la dépense réelle par appel. Déclarer un prix à la main
+  #      dégraderait une information exacte.
+  #    · TOUT AUTRE FOURNISSEUR → prix DÉCLARÉ explicitement dans `model_info`.
+  #
+  #  POURQUOI CES PRIX SONT ÉCRITS EN DUR ICI, ET PAS DANS .env
+  #  ----------------------------------------------------------
+  #  Ce n'est pas un oubli, c'est une contrainte technique de LiteLLM, et elle
+  #  est piégeuse. La substitution `os.environ/NOM` n'est appliquée QUE sur les
+  #  clés de `litellm_params` (litellm/router.py : la boucle ne parcourt que
+  #  `_litellm_params.items()`). Elle ne descend JAMAIS dans `model_info`.
+  #  Écrire `input_cost_per_token: os.environ/PRIX` y déposerait donc la
+  #  CHAÎNE littérale « os.environ/PRIX » dans un champ typé float — le calcul
+  #  de coût échoue, et l'échec est silencieux (voir ci-dessus). On retomberait
+  #  exactement sur le scénario qu'on cherche à éviter.
+  #  Un prix est donc, ici et seulement ici, une valeur littérale. C'est le
+  #  seul endroit de toute la stack où le nombre en dur est le choix SÛR.
+  #
+  #  ⚠ CES PRIX SONT VOLONTAIREMENT MAJORÉS (bornes hautes prudentes).
+  #    Raison : les deux erreurs ne coûtent pas la même chose.
+  #      · prix SURESTIMÉ  → l'enveloppe s'épuise plus tôt que dans la
+  #        réalité → on bascule en local plus tôt que nécessaire. Visible,
+  #        gratuit, réversible.
+  #      · prix SOUS-ESTIMÉ → on dépense plus que ce que le compteur affiche.
+  #        Invisible jusqu'à la facture.
+  #    En cas de doute, on arrondit donc VERS LE HAUT.
+  #
+  #  MISE À JOUR : les tarifs bougent. Après le premier mois d'usage réel,
+  #  comparez le relevé du fournisseur au compteur de la stack :
+  #      ai-manager.sh cloud pricing      ← tarifs déclarés, par déploiement
+  #      ai-manager.sh budget             ← dépense constatée par LiteLLM
+  #  puis ajustez les valeurs ci-dessous. `ai-manager.sh doctor cloud` refuse
+  #  de valider un déploiement payant dépourvu de prix.
+  # ═══════════════════════════════════════════════════════════════════════════
+  #
+  #  TARIFS DÉCLARÉS DANS CE FICHIER — relevé du 26 août 2026, $/jeton
+  #  ┌──────────────────────┬──────────────┬──────────────┬──────────────────┐
+  #  │ Déploiement          │ entrée       │ sortie       │ Base du relevé   │
+  #  ├──────────────────────┼──────────────┼──────────────┼──────────────────┤
+  #  │ AI/ML API   · smart  │ 0,000005     │ 0,000025     │ classe Sonnet    │
+  #  │ AI/ML API   · cheap  │ 0,000001     │ 0,000005     │ classe Flash     │
+  #  │ AI/ML API   · longctx│ 0,0000025    │ 0,000015     │ classe Pro       │
+  #  │ AI/ML API   · vision │ 0,000001     │ 0,000004     │ classe 4o-mini   │
+  #  │ Groq                 │ 0,0000015    │ 0,000002     │ classe 70B       │
+  #  │ Cerebras             │ 0,0000015    │ 0,000002     │ classe 70B       │
+  #  │ Together AI          │ 0,000002     │ 0,000002     │ classe 70B turbo │
+  #  │ DeepInfra            │ 0,000001     │ 0,0000015    │ classe 70B       │
+  #  │ Hugging Face         │ 0,000003     │ 0,000006     │ borne très haute │
+  #  │ AWS Bedrock          │ 0,000002     │ 0,000008     │ classe Nova Pro  │
+  #  │ Vertex AI            │ 0,0000025    │ 0,000015     │ classe Gemini Pro│
+  #  └──────────────────────┴──────────────┴──────────────┴──────────────────┘
+  #  Repère de lecture : 0,000001 $/jeton = 1 $ par million de jetons.
+  # ---------------------------------------------------------------------------
+
+  - model_name: cloud-smart
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_CLOUD_SMART   # ex: openrouter/anthropic/claude-sonnet-4.5
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: os.environ/OPENROUTER_API_BASE
+      # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
+      # 9 contre 1 : OpenRouter porte le trafic, le pair garde la voie chaude.
+      weight: 9
+      timeout: 300
+      # ⚠ PLAFOND DE SORTIE — la moitié la plus chère de la facture.
+      # Un jeton produit coûte 3 à 5 fois un jeton lu. Sans ce plafond, un
+      # modèle qui ne s'arrête pas (boucle de répétition, énumération sans
+      # fin) n'est borné par RIEN : ni le débit, ni l'enveloppe, qui ne se
+      # constatent qu'APRÈS la dépense. C'est le seul garde-fou qui agit
+      # PENDANT la génération.
+      # Le client peut demander moins ; il ne peut pas demander plus.
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+      # En-têtes de courtoisie exigés/recommandés par OpenRouter.
+      extra_headers:
+        HTTP-Referer: os.environ/OPENROUTER_SITE_URL
+        X-Title: os.environ/OPENROUTER_APP_NAME
+    model_info:
+      mode: chat
+      ais_tier: cloud
+
+  # ↳ PAIR DU GROUPE `cloud-smart` — AI/ML API.
+  #   Même `model_name`, donc même groupe de déploiements : si OpenRouter
+  #   échoue, LiteLLM RÉESSAIE ICI avant de descendre vers le local.
+  #   Rôle : redondance du raisonnement lourd et alternative tarifaire.
+  #
+  #   Poids 1 (~10 % du trafic) : ce n'est pas de la répartition de charge,
+  #   c'est de l'ENTRETIEN DE VOIE. Un secours qu'on n'exerce jamais est un
+  #   secours dont on découvre la panne le jour où on en a besoin — clé
+  #   expirée, quota épuisé, compte suspendu. Un appel sur dix suffit à le
+  #   détecter tout de suite, pour une fraction négligeable de la facture.
+  #
+  #   ⚠ Pas de `api_base` ici : LiteLLM lit nativement AIML_API_BASE dans
+  #     l'environnement s'il est défini. Une ligne `api_base` pointant vers
+  #     une variable VIDE enverrait une chaîne vide au client HTTP — panne
+  #     obscure. On laisse donc le fournisseur gérer son propre défaut.
+  - model_name: cloud-smart
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_AIML_SMART
+      api_key: os.environ/AIML_API_KEY
+      weight: 1
+      timeout: 300
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      # PRIX DÉCLARÉ — obligatoire : LiteLLM ne connaît pas la grille AI/ML API.
+      # Sans ces deux lignes la dépense serait comptée à 0,00 $ et l'enveloppe
+      # de ce client ne descendrait JAMAIS. Voir l'encadré en tête de 1.3.
+      input_cost_per_token: 0.000005
+      output_cost_per_token: 0.000025
+      ais_tier: cloud
+
+  - model_name: cloud-cheap
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_CLOUD_CHEAP   # ex: openrouter/google/gemini-2.5-flash
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: os.environ/OPENROUTER_API_BASE
+      # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
+      # 9 contre 1 : OpenRouter porte le trafic, le pair garde la voie chaude.
+      weight: 9
+      timeout: 180
+      # ⚠ PLAFOND DE SORTIE — la moitié la plus chère de la facture.
+      # Un jeton produit coûte 3 à 5 fois un jeton lu. Sans ce plafond, un
+      # modèle qui ne s'arrête pas (boucle de répétition, énumération sans
+      # fin) n'est borné par RIEN : ni le débit, ni l'enveloppe, qui ne se
+      # constatent qu'APRÈS la dépense. C'est le seul garde-fou qui agit
+      # PENDANT la génération.
+      # Le client peut demander moins ; il ne peut pas demander plus.
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+      extra_headers:
+        HTTP-Referer: os.environ/OPENROUTER_SITE_URL
+        X-Title: os.environ/OPENROUTER_APP_NAME
+    model_info:
+      mode: chat
+      ais_tier: cloud
+
+  # ↳ PAIR DU GROUPE `cloud-cheap` — AI/ML API.
+  #   Même `model_name`, donc même groupe de déploiements : si OpenRouter
+  #   échoue, LiteLLM RÉESSAIE ICI avant de descendre vers le local.
+  #   Rôle : redondance de la voie économique, la plus sollicitée en volume.
+  #
+  #   Poids 1 (~10 % du trafic) : ce n'est pas de la répartition de charge,
+  #   c'est de l'ENTRETIEN DE VOIE. Un secours qu'on n'exerce jamais est un
+  #   secours dont on découvre la panne le jour où on en a besoin — clé
+  #   expirée, quota épuisé, compte suspendu. Un appel sur dix suffit à le
+  #   détecter tout de suite, pour une fraction négligeable de la facture.
+  #
+  #   ⚠ Pas de `api_base` ici : LiteLLM lit nativement AIML_API_BASE dans
+  #     l'environnement s'il est défini. Une ligne `api_base` pointant vers
+  #     une variable VIDE enverrait une chaîne vide au client HTTP — panne
+  #     obscure. On laisse donc le fournisseur gérer son propre défaut.
+  - model_name: cloud-cheap
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_AIML_CHEAP
+      api_key: os.environ/AIML_API_KEY
+      weight: 1
+      timeout: 180
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      # PRIX DÉCLARÉ — obligatoire : LiteLLM ne connaît pas la grille AI/ML API.
+      # Sans ces deux lignes la dépense serait comptée à 0,00 $ et l'enveloppe
+      # de ce client ne descendrait JAMAIS. Voir l'encadré en tête de 1.3.
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.000005
+      ais_tier: cloud
+
+  - model_name: cloud-longctx
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_CLOUD_LONGCTX # ex: openrouter/google/gemini-2.5-pro
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: os.environ/OPENROUTER_API_BASE
+      # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
+      # 9 contre 1 : OpenRouter porte le trafic, le pair garde la voie chaude.
+      weight: 9
+      timeout: 600
+      # ⚠ PLAFOND DE SORTIE — la moitié la plus chère de la facture.
+      # Un jeton produit coûte 3 à 5 fois un jeton lu. Sans ce plafond, un
+      # modèle qui ne s'arrête pas (boucle de répétition, énumération sans
+      # fin) n'est borné par RIEN : ni le débit, ni l'enveloppe, qui ne se
+      # constatent qu'APRÈS la dépense. C'est le seul garde-fou qui agit
+      # PENDANT la génération.
+      # Le client peut demander moins ; il ne peut pas demander plus.
+      max_tokens: 8192   # littéral : voir l'encadré « typage » en 1.3
+      extra_headers:
+        HTTP-Referer: os.environ/OPENROUTER_SITE_URL
+        X-Title: os.environ/OPENROUTER_APP_NAME
+    model_info:
+      mode: chat
+      ais_tier: cloud
+
+  # ↳ PAIR DU GROUPE `cloud-longctx` — AI/ML API.
+  #   Même `model_name`, donc même groupe de déploiements : si OpenRouter
+  #   échoue, LiteLLM RÉESSAIE ICI avant de descendre vers le local.
+  #   Rôle : redondance du très long contexte — la voie sur laquelle atterrit
+  #   tout dépassement de fenêtre locale, donc celle qu'on ne veut jamais
+  #   voir tomber.
+  #
+  #   Poids 1 (~10 % du trafic) : ce n'est pas de la répartition de charge,
+  #   c'est de l'ENTRETIEN DE VOIE. Un secours qu'on n'exerce jamais est un
+  #   secours dont on découvre la panne le jour où on en a besoin — clé
+  #   expirée, quota épuisé, compte suspendu. Un appel sur dix suffit à le
+  #   détecter tout de suite, pour une fraction négligeable de la facture.
+  #
+  #   ⚠ Pas de `api_base` ici : LiteLLM lit nativement AIML_API_BASE dans
+  #     l'environnement s'il est défini. Une ligne `api_base` pointant vers
+  #     une variable VIDE enverrait une chaîne vide au client HTTP — panne
+  #     obscure. On laisse donc le fournisseur gérer son propre défaut.
+  - model_name: cloud-longctx
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_AIML_LONGCTX
+      api_key: os.environ/AIML_API_KEY
+      weight: 1
+      timeout: 600
+      max_tokens: 8192   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      # PRIX DÉCLARÉ — obligatoire : LiteLLM ne connaît pas la grille AI/ML API.
+      # Sans ces deux lignes la dépense serait comptée à 0,00 $ et l'enveloppe
+      # de ce client ne descendrait JAMAIS. Voir l'encadré en tête de 1.3.
+      input_cost_per_token: 0.0000025
+      output_cost_per_token: 0.000015
+      ais_tier: cloud
+
+  - model_name: cloud-vision
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_CLOUD_VISION  # ex: openrouter/openai/gpt-4o-mini
+      api_key: os.environ/OPENROUTER_API_KEY
+      api_base: os.environ/OPENROUTER_API_BASE
+      # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
+      # 9 contre 1 : OpenRouter porte le trafic, le pair garde la voie chaude.
+      weight: 9
+      timeout: 300
+      # ⚠ PLAFOND DE SORTIE — la moitié la plus chère de la facture.
+      # Un jeton produit coûte 3 à 5 fois un jeton lu. Sans ce plafond, un
+      # modèle qui ne s'arrête pas (boucle de répétition, énumération sans
+      # fin) n'est borné par RIEN : ni le débit, ni l'enveloppe, qui ne se
+      # constatent qu'APRÈS la dépense. C'est le seul garde-fou qui agit
+      # PENDANT la génération.
+      # Le client peut demander moins ; il ne peut pas demander plus.
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+      extra_headers:
+        HTTP-Referer: os.environ/OPENROUTER_SITE_URL
+        X-Title: os.environ/OPENROUTER_APP_NAME
+    model_info:
+      mode: chat
+      supports_vision: true
+      ais_tier: cloud
+
+
+  # ↳ PAIR DU GROUPE `cloud-vision` — AI/ML API.
+  #   Même `model_name`, donc même groupe de déploiements : si OpenRouter
+  #   échoue, LiteLLM RÉESSAIE ICI avant de descendre vers le local.
+  #   Rôle : redondance du multimodal cloud.
+  #
+  #   Poids 1 (~10 % du trafic) : ce n'est pas de la répartition de charge,
+  #   c'est de l'ENTRETIEN DE VOIE. Un secours qu'on n'exerce jamais est un
+  #   secours dont on découvre la panne le jour où on en a besoin — clé
+  #   expirée, quota épuisé, compte suspendu. Un appel sur dix suffit à le
+  #   détecter tout de suite, pour une fraction négligeable de la facture.
+  #
+  #   ⚠ Pas de `api_base` ici : LiteLLM lit nativement AIML_API_BASE dans
+  #     l'environnement s'il est défini. Une ligne `api_base` pointant vers
+  #     une variable VIDE enverrait une chaîne vide au client HTTP — panne
+  #     obscure. On laisse donc le fournisseur gérer son propre défaut.
+  - model_name: cloud-vision
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_AIML_VISION
+      api_key: os.environ/AIML_API_KEY
+      weight: 1
+      timeout: 300
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      supports_vision: true
+      # PRIX DÉCLARÉ — obligatoire : LiteLLM ne connaît pas la grille AI/ML API.
+      # Sans ces deux lignes la dépense serait comptée à 0,00 $ et l'enveloppe
+      # de ce client ne descendrait JAMAIS. Voir l'encadré en tête de 1.3.
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.000004
+      ais_tier: cloud
+
+  # ---------------------------------------------------------------------------
+  # 1.4  MODÈLES CLOUD — LES QUATRE VOIES SPÉCIALISÉES
+  # ---------------------------------------------------------------------------
+  #  Les quatre alias de la section 1.3 (`cloud-smart`, `cloud-cheap`,
+  #  `cloud-longctx`, `cloud-vision`) couvrent le besoin GÉNÉRALISTE : bien
+  #  raisonner, pas cher, très long, multimodal. Ils sont servis par des
+  #  courtiers à facturation unifiée (OpenRouter, AI/ML API) — une seule clé,
+  #  une seule facture, des centaines de modèles.
+  #
+  #  Les quatre alias ci-dessous couvrent des besoins que ces courtiers ne
+  #  savent PAS servir aussi bien, chacun pour une raison précise et
+  #  différente. Ce ne sont pas des doublons « au cas où » : chacun apporte une
+  #  capacité que les autres n'ont pas.
+  #
+  #  ┌──────────────────┬──────────────────────┬──────────────────────────────┐
+  #  │ Alias            │ Fournisseurs         │ Ce qu'il apporte d'unique     │
+  #  ├──────────────────┼──────────────────────┼──────────────────────────────┤
+  #  │ cloud-turbo      │ Groq · Cerebras      │ LA VITESSE. >500 jetons/s,   │
+  #  │                  │                      │ grâce à du silicium dédié    │
+  #  │                  │                      │ (LPU / WSE). Aucun GPU       │
+  #  │                  │                      │ généraliste ne s'en approche.│
+  #  ├──────────────────┼──────────────────────┼──────────────────────────────┤
+  #  │ cloud-open       │ Together · DeepInfra │ LA PROFONDEUR. Des centaines │
+  #  │                  │                      │ de dérivés « fine-tunés » par│
+  #  │                  │                      │ la communauté, introuvables  │
+  #  │                  │                      │ chez un courtier généraliste,│
+  #  │                  │                      │ et à très bas coût.          │
+  #  ├──────────────────┼──────────────────────┼──────────────────────────────┤
+  #  │ cloud-lab        │ Hugging Face         │ LA FRAÎCHEUR. Le modèle du   │
+  #  │                  │                      │ jour, servi le jour de sa    │
+  #  │                  │                      │ publication — avant qu'aucun │
+  #  │                  │                      │ courtier ne l'ait référencé. │
+  #  ├──────────────────┼──────────────────────┼──────────────────────────────┤
+  #  │ cloud-enterprise │ AWS Bedrock          │ L'EXCLUSIVITÉ. Les gammes    │
+  #  │                  │ Google Vertex AI     │ maison des géants (Nova,     │
+  #  │                  │                      │ Titan, versions pro de       │
+  #  │                  │                      │ Gemini), qui ne sortent pas  │
+  #  │                  │                      │ de leur cloud d'origine.     │
+  #  └──────────────────┴──────────────────────┴──────────────────────────────┘
+  #
+  #  ⚠ SI VOUS N'AVEZ PAS LES HUIT COMPTES — c'est le cas normal.
+  #    Aucune de ces voies n'est obligatoire. Un déploiement dont la clé est
+  #    absente répond 401 ; or `retry_policy.AuthenticationErrorRetries` vaut 0
+  #    (SECTION 2) : LiteLLM n'insiste pas, passe immédiatement au pair du
+  #    groupe, et après 2 échecs met le déploiement en quarantaine 60 s
+  #    (`allowed_fails` / `cooldown_time`, SECTION 3). Le coût d'un fournisseur
+  #    non configuré est donc UN aller-retour HTTP toutes les minutes, pas une
+  #    panne. Vous pouvez laisser ces blocs en place et n'activer que ce que
+  #    vous utilisez.
+  #      Inventaire de ce qui est réellement configuré :
+  #        ai-manager.sh cloud list
+  #    Pour supprimer même cet aller-retour, commentez le bloc concerné et
+  #    retirez l'alias des listes `models` de la SECTION 5.
+  #
+  #  ⚠ TOUS LES PRIX CI-DESSOUS SONT DÉCLARÉS À LA MAIN, et c'est obligatoire :
+  #    LiteLLM ne connaît la grille tarifaire d'aucun de ces fournisseurs pour
+  #    des modèles arbitraires. Un prix absent = une dépense comptée à zéro =
+  #    une enveloppe qui ne s'épuise jamais. Relire l'encadré en tête de 1.3.
+  # ---------------------------------------------------------------------------
+
+  # ---- cloud-turbo : LA VITESSE ---------------------------------------------
+  #  Pourquoi une voie dédiée à la vitesse alors que `cloud-cheap` existe déjà ?
+  #  Parce que la latence n'est pas une commodité, c'est une CAPACITÉ : elle
+  #  rend possibles des usages qui, sinon, n'existent pas.
+  #
+  #    · une chaîne d'agents qui enchaîne 40 appels : à 30 jetons/s elle prend
+  #      dix minutes et personne ne l'attend ; à 500 jetons/s elle prend
+  #      quarante secondes et devient interactive ;
+  #    · un reformulateur qui doit répondre pendant que l'utilisateur tape ;
+  #    · un classement de 500 documents où le temps total est la seule métrique.
+  #
+  #  Groq (LPU) et Cerebras (Wafer-Scale Engine) atteignent ces débits avec du
+  #  silicium conçu pour l'inférence, pas avec des GPU généralistes. Aucun
+  #  modèle local de cette machine ne s'en approche : le M4 Pro plafonne autour
+  #  de 273 Go/s de bande passante mémoire, ce qui borne mécaniquement le débit.
+  #
+  #  Répartition 7/3 : Groq porte le trafic (catalogue plus large), Cerebras
+  #  reste chaud et prend le relais instantanément si Groq sature — ces deux
+  #  fournisseurs ont des quotas gratuits vite atteints, donc la redondance
+  #  n'est pas théorique ici, elle sert tous les jours.
+  - model_name: cloud-turbo
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_TURBO_GROQ
+      api_key: os.environ/GROQ_API_KEY
+      weight: 7
+      # 60 s : sur une voie qui promet 500 jetons/s, une réponse qui traîne
+      # au-delà d'une minute n'est plus « lente », elle est cassée. Un timeout
+      # court est ici un test de conformité au service rendu.
+      timeout: 60
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0000015
+      output_cost_per_token: 0.000002
+      ais_tier: cloud
+
+  - model_name: cloud-turbo
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_TURBO_CEREBRAS
+      api_key: os.environ/CEREBRAS_API_KEY
+      weight: 3
+      timeout: 60
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0000015
+      output_cost_per_token: 0.000002
+      ais_tier: cloud
+
+  # ---- cloud-open : LA PROFONDEUR DU CATALOGUE OUVERT ------------------------
+  #  Ce que cette voie apporte et qu'aucune autre n'a : les DÉRIVÉS.
+  #  Un courtier généraliste référence les modèles connus. Together AI et
+  #  DeepInfra hébergent en plus les centaines de variantes spécialisées que la
+  #  communauté publie — un modèle affiné sur du code SQL, un autre sur du
+  #  juridique français, un troisième sur de l'extraction de tableaux.
+  #
+  #  L'intérêt est double :
+  #    · CAPACITÉ  — sur une tâche étroite, un 8B affiné pour elle bat souvent
+  #      un 70B généraliste. C'est le principe même du fine-tuning ;
+  #    · COÛT      — ces modèles se facturent à une fraction du prix d'un
+  #      modèle propriétaire, ce qui autorise les gros volumes.
+  #
+  #  Répartition 5/5 : les deux catalogues se recoupent partiellement mais pas
+  #  entièrement. Alterner les maintient tous deux vérifiés, et la comparaison
+  #  de prix entre les deux se lit directement dans `ai-manager.sh budget`.
+  - model_name: cloud-open
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OPEN_TOGETHER
+      api_key: os.environ/TOGETHERAI_API_KEY
+      weight: 5
+      timeout: 180
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.000002
+      output_cost_per_token: 0.000002
+      ais_tier: cloud
+
+  - model_name: cloud-open
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_OPEN_DEEPINFRA
+      api_key: os.environ/DEEPINFRA_API_KEY
+      weight: 5
+      timeout: 180
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.000001
+      output_cost_per_token: 0.0000015
+      ais_tier: cloud
+
+  # ---- cloud-lab : LA FRAÎCHEUR ---------------------------------------------
+  #  Hugging Face est l'endroit où un modèle EXISTE en premier. Entre sa
+  #  publication et son référencement chez un courtier, il s'écoule des jours,
+  #  parfois des semaines — et pour les modèles de niche, cela n'arrive jamais.
+  #  Cette voie sert exactement cet intervalle : essayer aujourd'hui ce qui est
+  #  sorti ce matin, sans attendre que quelqu'un d'autre l'ait empaqueté.
+  #
+  #  C'est une voie d'ÉVALUATION, pas de production :
+  #    · un modèle peut disparaître, être renommé ou changer de licence ;
+  #    · le premier appel après une période d'inactivité paie un DÉMARRAGE À
+  #      FROID — le modèle doit être chargé côté fournisseur, ce qui prend
+  #      couramment 20 à 60 secondes. D'où le timeout à 300 s : ce n'est pas
+  #      de la générosité, c'est le temps réel d'un premier appel ;
+  #    · le prix dépend du fournisseur d'exécution choisi par la route
+  #      Hugging Face et peut varier fortement. D'où une borne de prix
+  #      délibérément TRÈS haute ci-dessous : sur cette voie plus qu'ailleurs,
+  #      mieux vaut sous-consommer son enveloppe que découvrir la facture.
+  #
+  #  Format du nom de modèle : `huggingface/<fournisseur>/<org>/<modèle>`
+  #  (ex. huggingface/together/deepseek-ai/DeepSeek-R1), ou sans fournisseur
+  #  pour la route par défaut. Voir LITELLM_TARGET_LAB_HF dans .env.
+  - model_name: cloud-lab
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_LAB_HF
+      api_key: os.environ/HF_TOKEN
+      timeout: 300
+      max_tokens: 2048   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.000003
+      output_cost_per_token: 0.000006
+      ais_tier: cloud
+
+  # ---- cloud-enterprise : L'EXCLUSIVITÉ DES GRANDS CLOUDS --------------------
+  #  Amazon et Google réservent une partie de leur catalogue à leur propre
+  #  cloud : les gammes Nova et Titan ne sont servies que par Bedrock, et
+  #  certaines versions professionnelles de Gemini que par Vertex AI. Aucun
+  #  courtier ne les revend. Si on les veut, on passe par la porte d'entrée du
+  #  fournisseur — c'est la seule qui existe.
+  #
+  #  Ce que cette voie apporte en plus du modèle lui-même : le CADRE. Contrat
+  #  d'entreprise, résidence des données par région, engagement de
+  #  non-réutilisation des prompts pour l'entraînement, journalisation côté
+  #  fournisseur. Pour un traitement soumis à une contrainte de conformité,
+  #  c'est parfois le seul cloud recevable — et c'est la raison d'être de cette
+  #  voie autant que le catalogue.
+  #
+  #  ⚠ AUTHENTIFICATION — la plus lourde des huit, et la seule qui ne tient pas
+  #    dans une simple clé :
+  #      · Bedrock  : AWS_ACCESS_KEY_ID + AWS_SECRET_ACCESS_KEY + AWS_REGION_NAME,
+  #                   lues nativement par LiteLLM dans l'environnement. Le
+  #                   modèle doit en outre être ACTIVÉ dans la console Bedrock
+  #                   de la région visée — un modèle non activé répond
+  #                   AccessDenied, pas « inconnu », ce qui égare.
+  #      · Vertex   : un compte de service Google, dont le chemin JSON est donné
+  #                   par GOOGLE_APPLICATION_CREDENTIALS. Le fichier doit être
+  #                   lisible par le processus LiteLLM (qui tourne sur l'hôte,
+  #                   pas dans un conteneur) — voir .env pour l'emplacement
+  #                   recommandé, à l'intérieur de l'arborescence de la stack.
+  #
+  #  Répartition 6/4 : Bedrock d'abord (catalogue exclusif plus large côté
+  #  Amazon), Vertex ensuite. Les deux ne tombent jamais ensemble — ce sont
+  #  deux entreprises et deux infrastructures distinctes, ce qui fait de ce
+  #  groupe le plus robuste des quatre.
+  - model_name: cloud-enterprise
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_ENTERPRISE_BEDROCK
+      # Région AWS : elle détermine QUELS modèles sont disponibles et à quel
+      # prix. Ce n'est pas un détail d'infrastructure, c'est une variable
+      # fonctionnelle — d'où sa présence explicite ici.
+      aws_region_name: os.environ/AWS_REGION_NAME
+      weight: 6
+      timeout: 300
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.000002
+      output_cost_per_token: 0.000008
+      ais_tier: cloud
+
+  - model_name: cloud-enterprise
+    litellm_params:
+      model: os.environ/LITELLM_TARGET_ENTERPRISE_VERTEX
+      vertex_project: os.environ/VERTEXAI_PROJECT
+      vertex_location: os.environ/VERTEXAI_LOCATION
+      weight: 4
+      timeout: 300
+      max_tokens: 4096   # littéral : voir l'encadré « typage » en 1.3
+    model_info:
+      mode: chat
+      input_cost_per_token: 0.0000025
+      output_cost_per_token: 0.000015
+      ais_tier: cloud
+
+
+# =============================================================================
+#  SECTION 2 — COMPORTEMENT GLOBAL DE LITELLM
+# =============================================================================
+
+litellm_settings:
+
+  # ---- Garde-fou de contexte : LE frein sur l'escalier vers le payant --------
+  #
+  #  ⚠ Ce réglage n'est pas cosmétique. Plus bas dans ce fichier :
+  #
+  #      context_window_fallbacks:
+  #        - local-chat: ["cloud-longctx"]     ← PAYANT
+  #
+  #  et les cinq modèles locaux partagent la même fenêtre. Autrement dit, TOUT
+  #  dépassement de contexte part au cloud, sans repli local possible.
+  #
+  #  Le hook ci-dessous tronque l'historique AVANT que ce seuil soit atteint.
+  #  Le retirer ne casse rien visiblement — c'est bien le problème : la stack
+  #  continue de fonctionner et commence simplement à se facturer.
+  #
+  #  Il remplace l'ancien filtre Open WebUI Pipelines (déprécié en amont), avec
+  #  une différence majeure : il s'applique aux CINQ clients, pas au seul
+  #  Open WebUI. Code et raisonnement complets : conf/litellm/hooks/context_guard.py
+  #
+  #  Seuils réglables dans .env :
+  #      CONTEXT_GUARD_ENABLED · CONTEXT_GUARD_MAX_MESSAGES · CONTEXT_GUARD_MAX_CHARS
+  callbacks: hooks.context_guard.guard_instance
+
+  # ---- Compatibilité ---------------------------------------------------------
+  # Les clients envoient parfois des paramètres qu'un modèle local ne connaît
+  # pas (`frequency_penalty`, `logit_bias`, `seed`…). Sans cette option,
+  # l'appel échoue en 400. Avec, LiteLLM retire silencieusement le paramètre
+  # non supporté. Indispensable dans une stack hétérogène local/cloud.
+  drop_params: true
+
+  # Ne pas modifier les messages système ajoutés par les clients.
+  modify_params: false
+
+  # ---- Cache : première ligne de défense budgétaire --------------------------
+  # Deux appels strictement identiques ne sont facturés qu'une fois. En
+  # pratique, dans un usage agentique (relances, boucles, retries), le taux de
+  # succès du cache dépasse souvent 20 %.
+  cache: true
+  cache_params:
+    type: redis
+    host: os.environ/LITELLM_REDIS_HOST
+    port: os.environ/LITELLM_REDIS_PORT
+    password: os.environ/LITELLM_REDIS_PASSWORD
+    # 24 h : au-delà, le contexte du monde a souvent changé.
+    ttl: 86400
+    # On ne met en cache que ce qui est déterministe et coûteux.
+    supported_call_types: ["acompletion", "completion", "aembedding", "embedding"]
+
+  # ---- Plafond budgétaire GLOBAL : garde-fou, PAS le pilote ------------------
+  # ⚠ Ce n'est PAS le mécanisme principal de maîtrise du coût. Le pilote réel
+  #   est l'enveloppe par modèle et par client (`model_max_budget`, SECTION 5).
+  #   Ce plafond-ci n'existe que pour le cas où toutes les enveloppes seraient
+  #   mal réglées à la fois : c'est un disjoncteur, pas un thermostat.
+  #
+  # Il DOIT donc rester supérieur à la somme des plafonds par clé, sinon il
+  # court-circuite la logique par client et rend les enveloppes illisibles.
+  #
+  # Au dépassement, LiteLLM refuse tout appel payant — mais les modèles
+  # locaux, déclarés à coût 0, restent servis : la stack se dégrade en
+  # « 100 % local » au lieu de s'arrêter.
+  max_budget: 45   # littéral (voir 1.3) — doit rester > somme des enveloppes
+  budget_duration: os.environ/LITELLM_BUDGET_DURATION
+
+  # ---- Journalisation --------------------------------------------------------
+  # Format JSON : indispensable pour que `ai-manager.sh logs litellm --json`
+  # puisse filtrer par modèle, par clé ou par coût avec jq.
+  json_logs: true
+  # `set_verbose` est volontairement désactivé : il journalise le CONTENU des
+  # prompts, donc potentiellement des données personnelles, dans un fichier
+  # non chiffré. À n'activer que ponctuellement, pour du débogage.
+  set_verbose: false
+
+  # ---- Fiabilité -------------------------------------------------------------
+  # 2 tentatives suffisent : au-delà, c'est le fallback qui doit prendre le
+  # relais, pas l'acharnement sur un backend défaillant.
+  num_retries: 2
+  request_timeout: 600
+  # Codes HTTP considérés comme « réessayables ».
+  retry_policy:
+    TimeoutErrorRetries: 2
+    RateLimitErrorRetries: 2
+    InternalServerErrorRetries: 1
+    # Une erreur d'authentification ou de contenu ne se résout pas en
+    # réessayant : 0 tentative.
+    AuthenticationErrorRetries: 0
+    ContentPolicyViolationErrorRetries: 0
+
+  # ---- Rédaction des données sensibles ---------------------------------------
+  # Empêche l'écriture des messages et des réponses dans les tables de log.
+  # Le COÛT, le MODÈLE et la LATENCE restent enregistrés : on garde la
+  # comptabilité sans conserver le contenu.
+  turn_off_message_logging: true
+
+
+# =============================================================================
+#  SECTION 3 — ROUTAGE ET REPLIS (le rôle d'« aiguilleur »)
+# =============================================================================
+
+router_settings:
+
+  # ---- Stratégie de répartition ---------------------------------------------
+  #
+  #  CE RÉGLAGE A CHANGÉ EN v1.4, ET LA RAISON MÉRITE D'ÊTRE LUE.
+  #
+  #  Il valait `latency-based-routing` jusqu'ici, au motif de « préférer le
+  #  moteur qui a le modèle déjà chargé ». Deux constats l'ont fait abandonner :
+  #
+  #  1. CE RÉGLAGE ÉTAIT INERTE. Une stratégie de répartition ne s'applique
+  #     qu'à un GROUPE, c'est-à-dire à plusieurs déploiements partageant un
+  #     `model_name`. Or, avant la v1.4, chaque alias n'avait qu'un seul
+  #     déploiement — `mlx-fast` et `local-chat` sont deux alias DISTINCTS, pas
+  #     deux membres d'un groupe. Il n'y avait donc jamais rien à répartir, et
+  #     l'arbitrage MLX/Ollama décrit ici ne pouvait pas se produire.
+  #     L'ouverture multi-fournisseurs crée les premiers vrais groupes de cette
+  #     stack : le choix devient réel, il faut donc le faire pour de bon.
+  #
+  #  2. `latency-based-routing` IGNORE `weight`. Vérifié dans le code de
+  #     LiteLLM : le mot n'apparaît pas dans router_strategy/lowest_latency.py.
+  #     Seul `simple-shuffle` lit `weight` (et le lit dans `litellm_params`,
+  #     pas dans `model_info`). Sans lui, impossible d'exprimer « OpenRouter
+  #     porte le trafic, le pair reste chaud » : la répartition serait décidée
+  #     par le chronomètre.
+  #
+  #  ET SURTOUT — arbitrer deux fournisseurs PAYANTS à la vitesse, c'est
+  #  choisir en ignorant le prix. Le plus rapide n'est pas le moins cher, et
+  #  rien ne garantit sa stabilité tarifaire. Dans une stack dont tout le
+  #  dispositif de maîtrise du coût repose sur la prévisibilité, un aiguillage
+  #  au chronomètre introduit exactement la variable qu'on cherche à supprimer.
+  #
+  #  `simple-shuffle` fait donc l'inverse : la répartition est DÉCLARÉE, pas
+  #  mesurée. Elle est lisible dans ce fichier, reproductible, et ne change pas
+  #  toute seule parce qu'un fournisseur a eu une bonne minute.
+  #
+  #  ⚠ La vitesse n'est pas perdue pour autant — elle a simplement changé de
+  #    place : elle est devenue un ALIAS (`cloud-turbo`, section 1.4), donc un
+  #    choix explicite du client, au lieu d'un effet de bord du routage.
+  #
+  #  Rappel : la panne, elle, reste gérée automatiquement. Si le déploiement
+  #  tiré au sort échoue, LiteLLM réessaie sur ses pairs du groupe AVANT de
+  #  descendre dans `fallbacks`. Une répartition figée ne fragilise donc rien.
+  routing_strategy: simple-shuffle
+
+  # ---- Vérifications avant appel ---------------------------------------------
+  # Écarte en amont un déploiement dont la fenêtre de contexte est trop petite
+  # pour la requête, au lieu d'attendre une erreur 400 du backend.
+  enable_pre_call_checks: true
+
+  # ---- Mise en quarantaine ---------------------------------------------------
+  # Après 2 échecs, un déploiement est retiré de la rotation pendant 60 s.
+  # Empêche de marteler un Ollama en train de charger un modèle de 40 Go.
+  allowed_fails: 2
+  cooldown_time: 60
+
+  # ---- CHAÎNES DE REPLI DE PANNE : symétriques entre les deux voies ----------
+  #
+  # ⚠ NE PAS CONFONDRE DEUX MÉCANISMES DISTINCTS :
+  #
+  #   `fallbacks` (ici)       → gestion de la PANNE TECHNIQUE.
+  #                             Le backend ne répond pas : timeout, 5xx,
+  #                             modèle en cours de chargement, fournisseur
+  #                             indisponible.
+  #
+  #   `budget_fallbacks`      → gestion de l'ÉPUISEMENT ÉCONOMIQUE.
+  #   (par clé, SECTION 5)      L'enveloppe cloud du client est consommée.
+  #                             Déclaré sur la clé virtuelle, pas ici.
+  #
+  # Les deux voies étant de premier rang, les replis de PANNE sont
+  # SYMÉTRIQUES : le cloud secourt le local, et le local secourt le cloud.
+  # C'est la traduction concrète de « voies complémentaires » — chacune
+  # couvre l'autre, aucune n'est subordonnée.
+  #
+  #   local-fast   → local-chat  → cloud-cheap
+  #   local-chat   → local-moe   → cloud-cheap
+  #   local-moe    → local-chat  → cloud-cheap
+  #   local-smart  → local-moe   → cloud-smart
+  #   local-code   → local-chat  → cloud-smart
+  #   local-vision → cloud-vision
+  #   mlx-fast     → local-chat
+  #   ─────────────────── et dans l'autre sens ───────────────────
+  #   cloud-cheap   → local-chat
+  #   cloud-smart   → local-smart → local-moe
+  #   cloud-longctx → local-moe
+  #   cloud-vision  → local-vision
+  #
+  # ⚠ UN CLOUD NE REPLIE JAMAIS SUR UN AUTRE CLOUD. Une cascade entre modèles
+  #   payants est le meilleur moyen de multiplier une facture par trois sans
+  #   s'en rendre compte : la sortie de secours d'un modèle payant est
+  #   toujours un modèle gratuit.
+  #  ⚠ LA PLACE DE `mlx-fast` DANS CES CHAÎNES A ÉTÉ CORRIGÉE, ET LA RAISON
+  #    EST LE CŒUR MÊME DE LA JUSTIFICATION DE MLX DANS CETTE ARCHITECTURE.
+  #
+  #    La section 1.2 présente MLX comme « le SECOURS LOCAL : si Ollama tombe,
+  #    la stack ne bascule pas immédiatement sur du cloud payant ». Or, dans la
+  #    version précédente, `mlx-fast` n'apparaissait qu'UNE fois dans les
+  #    quinze chaînes — et en position de SOURCE. Aucun alias `local-*` ne le
+  #    listait comme cible. Pire, son propre repli était `local-chat`, servi
+  #    par l'Ollama qu'il est censé secourir : le secours avait pour secours
+  #    ce qu'il secourait.
+  #
+  #    Conséquence concrète : `ollama serve` meurt (OOM sous pression mémoire,
+  #    mise à jour, déchargement mal enchaîné). Les six alias `local-*` chat
+  #    tombent ENSEMBLE — ils partagent le même processus, la panne est donc
+  #    corrélée. Les replis les envoyaient vers un autre alias Ollama (mort
+  #    lui aussi), puis droit sur le PAYANT. Pendant ce temps `mlx_lm.server`
+  #    répondait parfaitement sur 127.0.0.1:8081, et le routeur ne l'essayait
+  #    jamais. Le seul moteur local encore vivant était le seul qu'on n'a pas
+  #    tenté.
+  #
+  #    L'ORDRE CI-DESSOUS SE LIT DONC AINSI, du moins cher au plus cher :
+  #      1. un autre modèle du MÊME Ollama — utile quand la panne est
+  #         propre à un modèle (échec de chargement, mémoire insuffisante
+  #         pour CE modèle) et non au moteur ;
+  #      2. `mlx-fast` — AUTRE PROCESSUS, autre implémentation, autre venv :
+  #         sa panne n'est pas corrélée à celle d'Ollama. C'est le dernier
+  #         palier GRATUIT, et il n'existait pas ;
+  #      3. le cloud, payant, en dernier ressort seulement.
+  fallbacks:
+    # Voie locale en panne → autre modèle Ollama → MLX (gratuit) → cloud.
+    - local-fast:    ["local-chat", "mlx-fast", "cloud-cheap"]
+    - local-chat:    ["local-moe", "mlx-fast", "cloud-cheap"]
+    - local-moe:     ["local-chat", "mlx-fast", "cloud-cheap"]
+    - local-smart:   ["local-moe", "mlx-fast", "cloud-smart"]
+    - local-code:    ["local-chat", "mlx-fast", "cloud-smart"]
+    - local-vision:  ["cloud-vision"]
+    # ⚠ `mlx-fast` ne replie PLUS sur `local-chat` : un secours ne peut pas
+    #   avoir pour secours ce qu'il secourt. S'il tombe à son tour, c'est que
+    #   les DEUX moteurs locaux sont morts — le cloud est alors légitime.
+    - mlx-fast:      ["cloud-cheap"]
+    # Voie cloud en panne → équivalent local. Le service continue, dégradé
+    # en capacité mais jamais interrompu — et sans jamais coûter davantage.
+    - cloud-cheap:   ["local-chat"]
+    - cloud-smart:   ["local-smart", "local-moe"]
+    - cloud-longctx: ["local-moe"]
+    - cloud-vision:  ["local-vision"]
+    # Les quatre voies spécialisées (section 1.4) replient sur l'équivalent
+    # local LE PLUS PROCHE DE LEUR RAISON D'ÊTRE, jamais sur un autre cloud :
+    #   turbo      → local-fast  : on perd le débit, on garde la réactivité ;
+    #   open       → local-chat  : le généraliste remplace le spécialisé ;
+    #   lab        → local-chat  : un modèle expérimental indisponible n'est
+    #                              pas une urgence, un généraliste suffit ;
+    #   enterprise → local-smart : c'est la voie du raisonnement soigné, donc
+    #                              le plus capable des modèles locaux.
+    # ⚠ Un repli est une DÉGRADATION ASSUMÉE. `cloud-enterprise` existe
+    #   parfois pour une raison de conformité (résidence des données,
+    #   non-réutilisation des prompts) : replier vers `local-smart` est alors
+    #   le meilleur choix possible, puisque le local ne sort pas de la machine.
+    #   C'est le seul repli qui RENFORCE la garantie au lieu de l'affaiblir.
+    - cloud-turbo:      ["local-fast", "local-chat"]
+    - cloud-open:       ["local-chat"]
+    - cloud-lab:        ["local-chat"]
+    - cloud-enterprise: ["local-smart", "local-moe"]
+
+  # ---- Repli spécifique « contexte trop grand » ------------------------------
+  # Cas distinct d'une panne : la requête est valide mais dépasse la fenêtre du
+  # modèle local. Inutile de réessayer localement — on envoie directement vers
+  # un modèle à très long contexte.
+  #  ⚠ CE BLOC EST UN ESCALIER VERS LE PAYANT — à lire avant d'y toucher.
+  #
+  #  Les cinq modèles locaux partagent la MÊME fenêtre (${OLLAMA_CONTEXT_LENGTH},
+  #  32k par défaut). Il n'existe donc AUCUN repli local utile : ce qui déborde
+  #  chez local-fast déborde identiquement chez local-chat. La ligne
+  #  `local-fast: ["local-chat", ...]` qui figurait ici auparavant donnait
+  #  l'illusion d'un palier intermédiaire gratuit ; elle a été retirée parce
+  #  qu'elle était fausse et rassurante à tort.
+  #
+  #  Ce qui reste est donc assumé : tout dépassement va au payant. DEUX choses
+  #  l'empêchent d'arriver, et il faut les connaître toutes les deux :
+  #
+  #    1. le garde-fou de contexte (litellm_settings.callbacks) tronque
+  #       l'historique AVANT le seuil — c'est le frein principal ;
+  #    2. `ai-manager.sh context set 64k` élargit la fenêtre locale et recule
+  #       le seuil, au prix de mémoire unifiée (KV cache). La commande chiffre
+  #       l'arbitrage avant d'appliquer.
+  #
+  #  Si vous voyez cloud-longctx apparaître dans `ai-manager.sh budget` sans
+  #  l'avoir demandé, c'est ici que ça se passe.
+  context_window_fallbacks:
+    - local-fast:  ["cloud-longctx"]
+    - local-chat:  ["cloud-longctx"]
+    - local-moe:   ["cloud-longctx"]
+    - local-smart: ["cloud-longctx"]
+    - local-code:  ["cloud-longctx"]
+
+  # ---- Repli « REFUS DE POLITIQUE DE CONTENU » --------------------------------
+  #
+  #  ⚠ LE COMMENTAIRE PRÉCÉDENT ANNONÇAIT « si un backend renvoie 429 ». C'est
+  #    faux, et la confusion était doublement coûteuse.
+  #      · `content_policy_fallbacks` ne se déclenche QUE sur un refus de
+  #        politique de contenu (ContentPolicyViolationError). Un 429 est un
+  #        RateLimitError : il relève de `fallbacks`, jamais de ce bloc.
+  #      · La règle configurée était `local-chat: ["cloud-cheap"]`, c'est-à-dire
+  #        morte dans les deux sens. Ollama n'émet aucun refus de politique de
+  #        contenu — la règle ne pouvait pas se déclencher. Et si elle l'avait
+  #        pu, elle aurait envoyé du trafic local vers du PAYANT sans qu'aucune
+  #        décision n'ait été prise.
+  #
+  #  Les seuls modèles qui filtrent réellement les contenus sont les modèles
+  #  CLOUD. C'est donc là que le repli a un sens — et il va vers le local, qui
+  #  ne filtre pas et ne sort pas de la machine. C'est le seul cas de la stack
+  #  où un repli AMÉLIORE à la fois la disponibilité et la confidentialité.
+  content_policy_fallbacks:
+    - cloud-smart:      ["local-smart"]
+    - cloud-cheap:      ["local-chat"]
+    - cloud-longctx:    ["local-moe"]
+    - cloud-vision:     ["local-vision"]
+    - cloud-turbo:      ["local-fast"]
+    - cloud-open:       ["local-chat"]
+    - cloud-lab:        ["local-chat"]
+    - cloud-enterprise: ["local-smart"]
+
+  # ---- Surveillance de santé --------------------------------------------------
+  # LiteLLM ping chaque backend en tâche de fond ; `/health` renvoie l'état
+  # consolidé, exploité par `ai-manager.sh status`.
+  # Attention : sur des modèles locaux, un health check déclenche un
+  # chargement en mémoire. On espace donc largement (10 min).
+  disable_cooldowns: false
+
+
+# =============================================================================
+#  SECTION 4 — ADMINISTRATION, PERSISTANCE ET SÉCURITÉ DU PROXY
+# =============================================================================
+
+general_settings:
+
+  # ---- Authentification -------------------------------------------------------
+  # Clé maîtresse : administre le proxy et émet les clés virtuelles. Elle ne
+  # doit JAMAIS être distribuée à un client — chaque client reçoit sa propre
+  # clé virtuelle, révocable et plafonnée (voir SECTION 5).
+  master_key: os.environ/LITELLM_MASTER_KEY
+
+  # ---- Persistance -------------------------------------------------------------
+  # PostgreSQL est OBLIGATOIRE pour que les clés virtuelles, les budgets et
+  # l'historique de dépense survivent à un redémarrage. Sans base, LiteLLM
+  # fonctionne mais oublie tout à chaque relance — donc plus aucun garde-fou.
+  database_url: os.environ/LITELLM_DATABASE_URL
+  # Chiffre les credentials stockés en base.
+  salt_key: os.environ/LITELLM_SALT_KEY
+  # Permet d'ajouter un modèle depuis l'interface d'administration sans
+  # rééditer ce fichier. Les modèles déclarés ici restent la référence.
+  store_model_in_db: true
+
+  # ---- Performance d'écriture --------------------------------------------------
+  # Les logs de dépense sont écrits par lots toutes les 60 s au lieu d'un
+  # INSERT par requête. Réduit fortement les écritures SSD.
+  proxy_batch_write_at: 60
+
+  # ---- Supervision ------------------------------------------------------------
+  # Vérification périodique des backends (voir la note de la SECTION 3).
+  background_health_checks: true
+  health_check_interval: 600
+
+  # ---- Alertes budgétaires ----------------------------------------------------
+  # Seuils relatifs à partir desquels LiteLLM émet un événement d'alerte.
+  # `ai-manager.sh budget` les relit et déclenche une notification macOS.
+  alerting_threshold: 300
+  # Journalise l'identité de l'appelant (clé virtuelle) sur chaque appel :
+  # c'est ce qui permet d'attribuer une dépense à un agent précis.
+  store_prompts_in_spend_logs: false
+
+  # ---- Surface d'exposition ----------------------------------------------------
+  # Les routes d'administration destructrices restent accessibles uniquement
+  # avec la master key ; on désactive explicitement l'accès anonyme aux
+  # métriques et à la documentation interactive, qui divulguent la liste des
+  # modèles et la topologie.
+  # (Mettre à `false` en phase de mise au point si vous utilisez /docs.)
+  disable_swagger_ui: true
+
+
+# =============================================================================
+#  SECTION 5 — LE PLAFOND EST PILOTÉ PAR LE CLIENT (clés virtuelles)
+# =============================================================================
+#
+#  C'EST ICI QUE SE JOUE LA MAÎTRISE DU COÛT, ET NULLE PART AILLEURS.
+#
+#  Les clés virtuelles ne se déclarent PAS dans ce fichier : elles vivent en
+#  base PostgreSQL et se créent par appel API. `ai-manager.sh keys bootstrap`
+#  les crée de manière idempotente à partir des variables de .env.
+#
+#  TROIS CHAMPS, UNE MÉCANIQUE
+#  ---------------------------
+#    models             la liste des alias que ce client peut appeler —
+#                       locaux ET cloud, sans hiérarchie entre les deux.
+#
+#    model_max_budget   ⭐ LE PILOTE. Une enveloppe PAR MODÈLE CLOUD et PAR
+#                       CLIENT. Forme JSON :
+#                         {"cloud-smart": {"budget_limit": 6.0,
+#                                          "time_period": "30d"}}
+#
+#    budget_fallbacks   ⭐ LA DÉGRADATION. Quand l'enveloppe ci-dessus est
+#                       épuisée, la requête part vers l'équivalent LOCAL au
+#                       lieu de renvoyer une erreur :
+#                         {"cloud-smart": ["local-smart"]}
+#                       La dépense est alors imputée au modèle de repli — donc
+#                       à zéro, puisque les modèles locaux sont déclarés à 0.
+#
+#  CE QUE CELA CHANGE
+#  ------------------
+#  On peut ouvrir le cloud LARGEMENT à chaque client sans jamais craindre la
+#  facture : le pire scénario n'est pas une dépense imprévue, c'est un retour
+#  automatique et silencieux au 100 % local. Le cloud devient une capacité
+#  qu'on utilise, pas un risque qu'on rationne.
+#
+#  MATRICE (mise en œuvre par ai-manager.sh keys bootstrap)
+#
+#  ┌─────────────┬────────────────────────────┬──────────────────────────┬───────┬───────────────┐
+#  │ Profil      │ Voies LOCALES              │ CLOUD (enveloppe/30j)    │ Total │ rpm · tpm/min │
+#  ├─────────────┼────────────────────────────┼──────────────────────────┼───────┼───────────────┤
+#  │ chat        │ tous les local-*, mlx-fast │ cloud-smart          6 $ │ 19 $  │  600 · 200 k  │
+#  │ Open WebUI  │                            │ cloud-longctx        3 $ │       │               │
+#  │             │                            │ cloud-cheap          2 $ │       │               │
+#  │             │                            │ cloud-vision         2 $ │       │               │
+#  │             │                            │ cloud-turbo          2 $ │       │               │
+#  │             │                            │ cloud-enterprise   1,5 $ │       │               │
+#  │             │                            │ cloud-open         1,5 $ │       │               │
+#  │             │                            │ cloud-lab            1 $ │       │               │
+#  ├─────────────┼────────────────────────────┼──────────────────────────┼───────┼───────────────┤
+#  │ bus         │ local-fast, local-chat,    │ cloud-longctx        2 $ │  3 $  │  300 · 600 k  │
+#  │ ai-bus      │ local-embed, local-rerank, │ cloud-turbo          1 $ │       │               │
+#  │             │ local-vision, stt, tts     │                          │       │               │
+#  ├─────────────┼────────────────────────────┼──────────────────────────┼───────┼───────────────┤
+#  │ rag         │ local-chat, local-moe,     │ cloud-longctx        4 $ │  7 $  │  120 · 400 k  │
+#  │ AnythingLLM │ local-embed, local-rerank, │ cloud-smart          2 $ │       │               │
+#  │             │ local-vision, local-stt    │ cloud-open           1 $ │       │               │
+#  ├─────────────┼────────────────────────────┼──────────────────────────┼───────┼───────────────┤
+#  │ agent       │ local-fast, local-chat,    │ cloud-cheap        1,5 $ │  4 $  │   30 ·  60 k  │
+#  │ CrewAI      │ local-code, local-embed,   │ cloud-smart        1,5 $ │       │               │
+#  │             │ local-rerank, vision,      │ cloud-turbo          1 $ │       │               │
+#  │             │ local-stt, local-tts       │                          │       │               │
+#  ├─────────────┼────────────────────────────┼──────────────────────────┼───────┼───────────────┤
+#  │ automation  │ local-fast, local-chat,    │ cloud-cheap          3 $ │  4 $  │   60 · 100 k  │
+#  │ n8n         │ local-embed, local-rerank, │ cloud-turbo          1 $ │       │               │
+#  │             │ local-stt                  │                          │       │               │
+#  └─────────────┴────────────────────────────┴──────────────────────────┴───────┴───────────────┘
+#
+#  Somme des plafonds : 37 $ — sous le garde-fou global de 45 $.
+#  `ai-manager.sh budget` vérifie cette inégalité à chaque appel : si elle
+#  s'inverse, le garde-fou coupe AVANT qu'une enveloppe soit épuisée, et la
+#  logique par client devient décorative.
+#
+#  ⚠ LE GARDE-FOU EST PASSÉ DE 35 $ À 45 $ EN v1.4, ET CE N'EST PAS UNE
+#    AUTORISATION DE DÉPENSER DAVANTAGE. La dépense maximale réelle reste la
+#    SOMME DES ENVELOPPES (37 $), pas le garde-fou : aucune clé ne peut
+#    dépasser la sienne. Le garde-fou doit simplement rester au-dessus de cette
+#    somme, sinon il coupe le premier et rend toutes les enveloppes
+#    décoratives. Il a donc suivi mécaniquement — c'est une contrainte
+#    arithmétique, pas un arbitrage.
+#    Pour dépenser MOINS, on baisse les enveloppes, jamais le garde-fou.
+#
+#  LECTURE DE CETTE MATRICE
+#  ------------------------
+#  Chaque client reçoit du cloud CE QUI SERT SON RÔLE, pas une part d'un
+#  gâteau commun :
+#
+#    · `rag` est le seul à recevoir une grosse enveloppe long-contexte : c'est
+#      sa vraie valeur ajoutée, analyser 200 pages d'un coup — ce qu'aucun
+#      modèle local de cette machine ne sait faire.
+#
+#    · `agent` a désormais un accès cloud RÉEL, contrairement à une approche
+#      « aucun cloud pour les agents ». L'enveloppe est serrée et le
+#      `budget_fallbacks` est la vraie protection : une boucle folle épuise
+#      1,5 $ en quelques minutes, puis l'agent CONTINUE de tourner en local,
+#      sans facture. C'est plus utile qu'un blocage — et plus sûr qu'une
+#      enveloppe large sans dégradation.
+#
+#    · La limite RPM protège de l'emballement AVANT le budget : un agent bridé
+#      à 30 requêtes/minute est arrêté net, quel que soit le prix des jetons.
+#
+#    · `chat` garde l'enveloppe la plus large parce qu'un humain voit ce qui
+#      se passe en direct et ferme l'onglet si la réponse part de travers.
+#
+#  CE QUE LA v1.4 A CHANGÉ DANS CETTE MATRICE — ET CE QU'ELLE N'A PAS CHANGÉ
+#  ------------------------------------------------------------------------
+#  Quatre voies cloud s'ajoutent (section 1.4). Elles ne sont PAS distribuées
+#  uniformément : chaque client reçoit celles qui servent son métier, et
+#  seulement celles-là. Ce qui est REFUSÉ est aussi instructif que ce qui est
+#  accordé :
+#
+#    · `chat` reçoit LES HUIT. C'est le siège de l'exploration : un humain qui
+#      compare, essaie un modèle sorti ce matin, teste un fine-tune de niche.
+#      C'est le seul poste où « essayer pour voir » est un usage légitime.
+#
+#    · `bus` ne reçoit que `cloud-turbo`, en plus de son long contexte. Le bus
+#      est de l'INFRASTRUCTURE : il génère des titres, classe, route, découpe.
+#      Beaucoup d'appels, tous petits, où seul le débit compte. Il n'a rien à
+#      faire sur une voie expérimentale — un bus qui change de comportement
+#      parce qu'un modèle a été mis à jour en amont est un bus dont on ne peut
+#      plus interpréter les sorties.
+#
+#    · `rag` ne reçoit que `cloud-open`. Les dérivés open-source affinés pour
+#      l'extraction et le résumé sont exactement son travail de fond, à un
+#      coût qui autorise le volume. Pas de `cloud-turbo` : une ingestion n'est
+#      pas sensible à la latence. Pas de `cloud-lab` : une chaîne RAG doit
+#      être REPRODUCTIBLE — réindexer le même corpus deux mois plus tard doit
+#      donner le même résultat, ce qu'un modèle expérimental ne garantit pas.
+#
+#    · `agent` ne reçoit que `cloud-turbo`, et c'est un choix de fond : un
+#      agent enchaîne trente ou quarante appels pour une tâche. À 30 jetons
+#      par seconde il est inutilisable ; à 500, il devient interactif. La
+#      vitesse est, pour lui, une capacité — pas un confort.
+#      Il n'a délibérément accès NI à `cloud-lab` NI à `cloud-enterprise` :
+#      personne ne le regarde travailler. Un processus non surveillé ne doit
+#      ni explorer des modèles instables, ni consommer les tarifs les plus
+#      élevés du catalogue.
+#
+#    · `automation` ne reçoit que `cloud-turbo`, pour une raison différente :
+#      un workflow n8n déclenché par un webhook fait ATTENDRE quelque chose à
+#      l'autre bout. La latence y est visible de l'extérieur.
+#
+#  Et ce qui n'a pas changé : chacune de ces enveloppes est adossée à un
+#  `budget_fallbacks` vers un modèle local. Épuiser `cloud-turbo` ne casse
+#  aucun agent — cela le ralentit. C'est toute la différence entre un plafond
+#  et un interrupteur.
+#
+#  RÉVOCATION D'URGENCE (fuite de clé, dérive d'un agent) :
+#      ai-manager.sh keys revoke agent
+#  → seul ce profil est coupé, la stack continue de tourner.
+#
+# =============================================================================

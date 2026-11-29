@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : SURVEILLANCE QUOTIDIENNE DE LA DÉPENSE
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.budget.plist
+  =============================================================================
+
+   POURQUOI CETTE TÂCHE EXISTE
+   ===========================
+   Le dispositif financier de la stack compte quatre niveaux (cache, débit,
+   enveloppe par client, garde-fou global). Tous sont PASSIFS : ils agissent au
+   moment de l'appel, sans jamais rien dire.
+
+   Conséquence, avant cette tâche : on ne découvrait sa dépense qu'en tapant
+   `ai-manager.sh budget`, c'est-à-dire en y pensant. Un budget qu'il faut
+   penser à consulter n'est pas surveillé — il est constaté, et généralement
+   trop tard. Les enveloppes courent sur 30 jours glissants : une dérive peut
+   s'installer trois semaines sans que rien ne l'annonce.
+
+   CE QU'ELLE FAIT, ET CE QU'ELLE NE FAIT PAS
+   ==========================================
+   Elle appelle `ai-manager.sh budget` avec l'option « check » (voir
+   ProgramArguments ci-dessous, où elle figure telle quelle). Cette variante :
+
+     * ne produit AUCUNE sortie tant que la dépense reste sous le seuil doux ;
+     * envoie une notification macOS au franchissement du seuil doux (75 %) ;
+     * en envoie une plus insistante au seuil dur (95 %).
+
+   Le silence est délibéré. Une tâche quotidienne qui écrit chaque jour finit
+   par être ignorée, et la seule fois où elle avait quelque chose à dire passe
+   inaperçue. Ici : rien tant que tout va bien.
+
+   Elle ne BLOQUE rien : le blocage reste le rôle du garde-fou global dans
+   LiteLLM. Cette tâche informe, elle n'arbitre pas.
+
+   POURQUOI 09H30
+   ==============
+   Assez tôt pour qu'une dérive de la veille soit vue le matin, assez tard pour
+   que la machine soit réveillée et Tailscale monté. Si le Mac dort à cette
+   heure, launchd exécute la tâche au réveil — cron l'aurait purement manquée.
+
+   SI LITELLM NE TOURNE PAS
+   ========================
+   La commande sort silencieusement, sans erreur : une stack volontairement
+   éteinte n'est pas un incident. Ce choix évite la notification quotidienne
+   inutile qui aurait fini par être désactivée.
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.budget</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/ai-manager.sh</string>
+        <string>--no-color</string>
+        <string>budget</string>
+        <string>--check</string>
+    </array>
+
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>9</integer>
+        <key>Minute</key>
+        <integer>30</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <!-- Le journal ne reçoit que les alertes et les erreurs : la sortie
+         standard est muette en fonctionnement normal. Il reste néanmoins
+         soumis à la rotation, au cas où LiteLLM deviendrait bavard. -->
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/budget.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/budget.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>LowPriorityIO</key>
+    <true/>
+
+</dict>
+</plist>

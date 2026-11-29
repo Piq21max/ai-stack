@@ -1,0 +1,229 @@
+/* ═══════════════════════════════════════════════════════════════════════════
+   JETONS — le thème clair est défini sur :root NU, puis redéfini deux fois
+   pour couvrir les trois états du visualiseur : clair explicite, sombre
+   explicite, et « système » (aucun attribut posé sur la racine).
+   Aucune couleur n'est définie UNIQUEMENT dans un bloc média : sans cela,
+   un thème perdrait la moitié de sa palette.
+   ═══════════════════════════════════════════════════════════════════════ */
+:root {
+  --bg:        #F7F8F6;
+  --surface:   #FFFFFF;
+  --surface-2: #EEF1EC;
+  --ink:       #16211B;
+  --ink-2:     #47554D;
+  --ink-3:     #78857E;
+  --rule:      #DCE3DA;
+  --rule-soft: #E8ECE6;
+  --accent:    #2C5F2D;   /* ce qui reste local */
+  --accent-bg: #EDF3EC;
+  --terra:     #9C3F32;   /* ce qui sort de la machine et se facture */
+  --terra-bg:  #F8F0EE;
+  --code-bg:   #F2F4F1;
+  --shadow:    0 1px 2px rgba(22,33,27,.05), 0 10px 30px -18px rgba(22,33,27,.25);
+  --rail-w:    18.5rem;
+  color-scheme: light;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg:        #101713;
+    --surface:   #16211B;
+    --surface-2: #1D2B24;
+    --ink:       #E8EFE9;
+    --ink-2:     #B2C2B7;
+    --ink-3:     #83988B;
+    --rule:      #2A3B32;
+    --rule-soft: #223028;
+    --accent:    #9CC77E;
+    --accent-bg: #1B2A20;
+    --terra:     #E39182;
+    --terra-bg:  #2A1D1A;
+    --code-bg:   #1A261F;
+    --shadow:    0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+    color-scheme: dark;
+  }
+}
+:root[data-theme="dark"] {
+  --bg:        #101713;
+  --surface:   #16211B;
+  --surface-2: #1D2B24;
+  --ink:       #E8EFE9;
+  --ink-2:     #B2C2B7;
+  --ink-3:     #83988B;
+  --rule:      #2A3B32;
+  --rule-soft: #223028;
+  --accent:    #9CC77E;
+  --accent-bg: #1B2A20;
+  --terra:     #E39182;
+  --terra-bg:  #2A1D1A;
+  --code-bg:   #1A261F;
+  --shadow:    0 1px 2px rgba(0,0,0,.4), 0 10px 30px -18px rgba(0,0,0,.8);
+  color-scheme: dark;
+}
+
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--ink);
+  font-family: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  font-size: 17px; line-height: 1.62;
+  -webkit-text-size-adjust: 100%;
+}
+
+/* ── Ossature ───────────────────────────────────────────────────────────── */
+.wrap { display: flex; align-items: flex-start; }
+.rail {
+  width: var(--rail-w); flex: 0 0 var(--rail-w);
+  position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--surface); border-right: 1px solid var(--rule);
+  padding: 1.6rem 0 3rem;
+}
+.rail-h { padding: 0 1.5rem 1.1rem; border-bottom: 1px solid var(--rule-soft); }
+.rail-k {
+  font: 600 .68rem/1 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  letter-spacing: .16em; text-transform: uppercase; color: var(--accent);
+}
+.rail-t { font-size: 1.5rem; font-weight: 700; margin-top: .35rem; letter-spacing: -.01em; }
+.rail-v {
+  font: .78rem/1.4 ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--ink-3); margin-top: .2rem;
+}
+.rail-l { padding: .9rem .8rem 0; }
+.rail-l a {
+  display: block; text-decoration: none; color: var(--ink-2);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  border-radius: .4rem; line-height: 1.35;
+}
+.rail-l a:hover { background: var(--surface-2); color: var(--ink); }
+.rail-l .n1 {
+  font-weight: 700; font-size: .92rem; color: var(--ink);
+  padding: .5rem .7rem .3rem; margin-top: .7rem;
+}
+.rail-l .n2 { font-size: .84rem; padding: .28rem .7rem .28rem 1.3rem; }
+
+.doc {
+  flex: 1 1 auto; min-width: 0;
+  padding: 3.2rem clamp(1.1rem, 4vw, 4.5rem) 6rem;
+  max-width: 62rem;
+}
+
+/* ── Barre de navigation mobile ─────────────────────────────────────────── */
+.nav-b { display: none; }
+@media (max-width: 900px) {
+  .wrap { display: block; }
+  .rail {
+    position: static; width: auto; height: auto; max-height: 0;
+    overflow: hidden; border-right: 0; border-bottom: 1px solid var(--rule);
+    padding: 0; transition: max-height .2s ease;
+  }
+  #nav-t:checked ~ .rail { max-height: 75vh; overflow-y: auto; padding: 1.2rem 0 2rem; }
+  .nav-b {
+    display: block; position: sticky; top: 0; z-index: 5; cursor: pointer;
+    background: var(--surface); border-bottom: 1px solid var(--rule);
+    padding: .85rem 1.1rem; font: 600 .95rem/1 ui-sans-serif, system-ui, sans-serif;
+    color: var(--ink);
+  }
+  .doc { padding: 2rem 1.1rem 4rem; max-width: none; }
+}
+
+/* ── Typographie du document ────────────────────────────────────────────── */
+.doc h1, .doc h2, .doc h3, .doc h4 {
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.22; letter-spacing: -.015em; scroll-margin-top: 4rem;
+}
+.doc h1 {
+  font-size: clamp(1.85rem, 3.4vw, 2.5rem); font-weight: 800; margin: 3.4rem 0 1.1rem;
+  padding-top: 2.2rem; border-top: 1px solid var(--rule);
+}
+.doc > h1:first-of-type { border-top: 0; padding-top: 0; margin-top: .4rem; }
+.doc h2 { font-size: clamp(1.35rem, 2.4vw, 1.7rem); font-weight: 700; margin: 2.6rem 0 .8rem; }
+.doc h3 { font-size: 1.16rem; font-weight: 700; margin: 1.9rem 0 .55rem; color: var(--ink); }
+.doc h4 { font-size: 1rem; font-weight: 700; margin: 1.4rem 0 .4rem; color: var(--ink-2); }
+.doc p { margin: 0 0 1.05rem; }
+.doc a { color: var(--accent); text-underline-offset: .18em; }
+.doc strong { font-weight: 700; }
+.doc hr { border: 0; border-top: 1px solid var(--rule); margin: 2.6rem 0; }
+.doc hr.sep { border-top: 2px solid var(--accent); margin: 4rem 0 0; }
+.lede { font-size: 1.1rem; color: var(--ink-2); }
+
+.doc ul, .doc ol { margin: 0 0 1.05rem; padding-left: 1.35rem; }
+.doc li { margin: .3rem 0; }
+.doc li > ul, .doc li > ol { margin: .3rem 0; }
+
+.doc blockquote {
+  margin: 1.4rem 0; padding: 1rem 1.25rem; background: var(--accent-bg);
+  border-radius: .6rem; color: var(--ink);
+}
+.doc blockquote > :last-child { margin-bottom: 0; }
+
+/* ── Code, schémas, tableaux ────────────────────────────────────────────── */
+code, kbd {
+  font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace;
+  font-size: .875em;
+}
+.doc :not(pre) > code {
+  background: var(--code-bg); padding: .12em .38em; border-radius: .3em;
+  color: var(--ink);
+}
+.scroll { overflow-x: auto; margin: 1.3rem 0; -webkit-overflow-scrolling: touch; }
+.scroll.pre {
+  background: var(--code-bg); border: 1px solid var(--rule-soft);
+  border-radius: .6rem; box-shadow: var(--shadow);
+}
+.doc pre {
+  margin: 0; padding: 1.05rem 1.2rem; background: transparent;
+  font-size: .78rem; line-height: 1.36; white-space: pre;
+}
+.doc pre code { background: none; padding: 0; font-size: inherit; }
+
+.doc table {
+  border-collapse: collapse; width: 100%; min-width: 34rem;
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: .875rem; background: var(--surface);
+}
+.doc th, .doc td {
+  border: 1px solid var(--rule); padding: .55rem .75rem;
+  text-align: left; vertical-align: top;
+}
+.doc th { background: var(--surface-2); font-weight: 700; }
+
+/* ── Éléments propres à la page ─────────────────────────────────────────── */
+.banner {
+  background: var(--surface); border: 1px solid var(--rule); border-radius: .7rem;
+  padding: 1rem 1.2rem; margin: 0 0 2.4rem; box-shadow: var(--shadow);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: .92rem; line-height: 1.55; color: var(--ink-2);
+}
+.banner strong { color: var(--ink); }
+
+/* ── Bascule de thème et entrée active du sommaire ──────────────────────── */
+.theme {
+  margin: .9rem 0 0; width: 100%; cursor: pointer;
+  font: 600 .68rem/1 ui-sans-serif, system-ui, -apple-system, sans-serif;
+  letter-spacing: .08em; text-transform: uppercase;
+  padding: .55rem .6rem; color: var(--ink-2);
+  background: var(--surface-2); border: 1px solid var(--rule); border-radius: .4rem;
+}
+.theme:hover { color: var(--ink); border-color: var(--ink-3); }
+.rail-l a.on { background: var(--accent-bg); color: var(--accent); font-weight: 700; }
+
+html { scroll-behavior: smooth; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  * { transition: none !important; }
+}
+
+.adr { margin-top: 3rem; }
+.adr h1 {
+  font-size: 1.55rem; border-top: 0; padding-top: 0; margin-top: 2.6rem;
+  color: var(--accent);
+}
+.pied {
+  margin-top: 4rem; padding-top: 1.4rem; border-top: 1px solid var(--rule);
+  font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: .82rem; color: var(--ink-3);
+}
+
+@media print {
+  .rail, .nav-b, .banner { display: none; }
+  .doc { max-width: none; padding: 0; }
+  body { background: #fff; color: #000; font-size: 10pt; }
+}

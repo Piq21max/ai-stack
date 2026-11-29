@@ -1,0 +1,104 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : COLIMA + CONTENEURS DU PROFIL « core »
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.colima.plist
+  =============================================================================
+
+   POURQUOI NE PAS UTILISER `brew services start colima`
+   =====================================================
+   `brew services` génère bien un LaunchAgent, mais avec les paramètres par
+   défaut de Colima : 2 vCPU, 2 Go de RAM, aucun montage de ~/ai-stack, type
+   de VM non forcé. Les bind mounts de compose.yml échoueraient et la VM
+   prendrait de la mémoire sans qu'on maîtrise combien.
+   On passe donc par ai-manager.sh, qui applique COLIMA_CPU, COLIMA_MEMORY,
+   COLIMA_VM_TYPE, COLIMA_MOUNT_TYPE et COLIMA_MOUNT depuis .env.
+
+   ⚠ CE SERVICE EST OPTIONNEL — ET C'EST VOULU
+   ===========================================
+   Démarrer Colima automatiquement à chaque ouverture de session immobilise
+   COLIMA_MEMORY gigaoctets de mémoire unifiée en permanence, y compris les
+   jours où l'on n'utilise que le terminal. Deux postures défendables :
+
+     A. INSTALLER CE SERVICE  → confort : les interfaces web sont là au login.
+        Recommandé si la machine est un serveur allumé en permanence.
+
+     B. NE PAS L'INSTALLER    → économie : on lance à la demande
+        `ai-manager.sh start all` quand on en a besoin.
+        Recommandé si l'on alterne travail LLM et travail lourd non-IA.
+
+   Le script d'installation demande explicitement lequel des deux vous voulez.
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.colima</string>
+
+    <!-- `start containers` démarre Colima si nécessaire puis les conteneurs
+         du profil core. Une seule commande couvre les deux étapes. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/ai-manager.sh</string>
+        <string>--yes</string>
+        <string>--no-color</string>
+        <string>start</string>
+        <string>containers</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Aucune relance automatique : Colima gère lui-même son cycle de vie,
+         et un `ai-manager.sh stop colima` volontaire doit être respecté. -->
+    <key>KeepAlive</key>
+    <false/>
+
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/colima.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/colima.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+</dict>
+</plist>

@@ -1,0 +1,147 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : DÉCLENCHEUR D'AGENTS PAR ÉVÉNEMENT SYSTÈME
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.agent-watch.plist
+  =============================================================================
+
+   C'EST LE TROISIÈME ORCHESTRATEUR DE LA STACK
+   ============================================
+     1. n8n                   → workflows persistants, démarrage manuel
+     3. CrewAI / LangChain    → CE FICHIER : déclenchement par événement
+                                système, exécution puis extinction
+
+   LE MODÈLE « SERVERLESS LOCAL »
+   ==============================
+   La clé de voûte de la stratégie zéro-gaspillage de RAM. Aucun processus
+   d'agent ne tourne au repos. Le déclenchement se fait par WatchPaths :
+
+       ┌─────────────────────────────────────────────────────────────┐
+       │  1. Un fichier .json apparaît dans agents/inbox/             │
+       │  2. Le noyau notifie launchd (mécanisme FSEvents)            │
+       │  3. launchd exécute scripts/run-agent.sh                     │
+       │  4. Le script traite le fichier, écrit le résultat dans      │
+       │     agents/outbox/ et se TERMINE                             │
+       │  5. Empreinte mémoire : 0 octet jusqu'au fichier suivant     │
+       └─────────────────────────────────────────────────────────────┘
+
+   Comparé à un démon Python qui attendrait en permanence (150-400 Mo de RAM
+   pour un import de LangChain), le gain est direct : autant de mémoire
+   unifiée disponible pour Metal.
+
+   ⚠ COMPORTEMENT EXACT DE WatchPaths — À BIEN COMPRENDRE
+   ======================================================
+   WatchPaths déclenche sur TOUT changement du répertoire surveillé :
+   création, suppression, renommage, modification d'attributs. launchd NE DIT
+   PAS quel fichier a changé, et il COALESCE plusieurs changements rapprochés
+   en une seule exécution.
+
+   Conséquences imposées à run-agent.sh, qui les implémente toutes :
+     * il doit lister lui-même le répertoire et traiter TOUS les fichiers en
+       attente, pas « le » fichier ;
+     * il doit être idempotent (une double exécution ne doit rien casser) ;
+     * il doit déplacer chaque fichier traité hors de inbox/, sinon il se
+       redéclencherait indéfiniment (le déplacement est lui-même un
+       changement… d'où l'usage d'un verrou, voir le script) ;
+     * il doit tolérer un fichier encore en cours d'écriture (la
+       notification arrive à la création, pas à la fermeture).
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.agent-watch</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/scripts/run-agent.sh</string>
+    </array>
+
+    <!-- ⚠ RÉPERTOIRES SURVEILLÉS.
+         Le chemin doit être ABSOLU : launchd n'interprète pas le tilde. -->
+    <key>WatchPaths</key>
+    <array>
+        <string>__AI_STACK_ROOT__/agents/inbox</string>
+    </array>
+
+    <!-- Surtout PAS de RunAtLoad : le service ne doit s'exécuter QUE sur
+         événement. À true, il tournerait aussi à chaque ouverture de session,
+         ce qui n'a pas de sens pour un déclencheur. -->
+    <key>RunAtLoad</key>
+    <false/>
+
+    <!-- Surtout PAS de KeepAlive : le script DOIT se terminer. Avec
+         KeepAlive, launchd le relancerait en boucle — exactement ce que le
+         modèle serverless cherche à éviter. -->
+    <key>KeepAlive</key>
+    <false/>
+
+    <!-- Intervalle minimal entre deux déclenchements. Protège contre une
+         rafale de fichiers déposés d'un coup (copie d'un dossier entier). -->
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/agents/agent-watch.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/agents/agent-watch.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <!-- `Background` : priorité d'ordonnancement et d'E/S réduite. Un agent
+         qui se déclenche pendant qu'on travaille ne doit pas ralentir
+         l'interface ni voler du GPU à une requête interactive. -->
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <!-- Priorité « nice » basse, dans le même esprit. -->
+    <key>Nice</key>
+    <integer>5</integer>
+
+    <!-- Filet de sécurité : plafond mémoire pour le processus d'agent.
+         Un agent qui parte en boucle ne doit pas pouvoir emporter la
+         machine. (Valeur en octets : 4 Go.) -->
+    <key>HardResourceLimits</key>
+    <dict>
+        <key>ResidentSetSize</key>
+        <integer>4294967296</integer>
+    </dict>
+
+</dict>
+</plist>

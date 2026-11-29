@@ -1,0 +1,117 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — DAEMON LAUNCHD : PLAFOND MÉMOIRE METAL AU DÉMARRAGE
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.vram.plist
+   Installé vers : /Library/LaunchDaemons/com.aistack.vram.plist   (root:wheel, 644)
+  =============================================================================
+
+   ⚠ C'EST LE SEUL LAUNCHDAEMON DE LA STACK
+   ========================================
+   Tous les autres services sont des LaunchAgents (session utilisateur). Celui-ci
+   doit être un DAEMON parce qu'il appelle `sysctl -w`, une opération réservée
+   à root, et qu'il doit s'appliquer AVANT toute session utilisateur.
+
+   POURQUOI IL EXISTE
+   ==================
+   Le plafond de mémoire verrouillable par Metal (iogpu.wired_limit_mb) est un
+   réglage NON PERSISTANT : il retombe à 0 (valeur par défaut d'Apple) à chaque
+   redémarrage. Sans ce daemon, il faudrait le réappliquer à la main après
+   chaque reboot — et l'oubli se manifeste par un échec de chargement de gros
+   modèle, difficile à relier à sa cause.
+
+   CE QU'IL FAIT EXACTEMENT
+   ========================
+   Il exécute `ai-manager.sh vram set <profil>`, qui :
+     1. détecte la clé sysctl disponible sur cette version de macOS ;
+     2. lit le profil actif dans .env ;
+     3. refuse toute valeur dépassant 85 % de la mémoire installée ;
+     4. applique la valeur.
+
+   INSTALLATION (privilégiée, d'où le sudo)
+   ========================================
+       sudo cp com.aistack.vram.plist /Library/LaunchDaemons/
+       sudo chown root:wheel /Library/LaunchDaemons/com.aistack.vram.plist
+       sudo chmod 644        /Library/LaunchDaemons/com.aistack.vram.plist
+       sudo launchctl bootstrap system /Library/LaunchDaemons/com.aistack.vram.plist
+   (automatisé par : ai-manager.sh install-launchd)
+
+   ⚠ Un LaunchDaemon dont les permissions ne sont pas root:wheel 644 est
+     REFUSÉ SILENCIEUSEMENT par launchd. C'est la cause n°1 de « mon daemon
+     ne démarre pas et il n'y a aucun message ».
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.vram</string>
+
+    <!-- Options passées au CLI :
+           « yes »      exécution non interactive (aucune confirmation
+                        n'est possible au démarrage du système) ;
+           « no-color » le journal doit rester en texte brut, sans séquences
+                        ANSI qui le rendraient illisible dans un éditeur.
+         (Elles s'écrivent avec un double tiret dans les balises ci-dessous ;
+          la notation ne peut pas être reproduite dans un commentaire XML.) -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/ai-manager.sh</string>
+        <string>--yes</string>
+        <string>--no-color</string>
+        <string>vram</string>
+        <string>set</string>
+    </array>
+
+    <!-- Exécution unique au démarrage du système. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Aucune relance : c'est une action ponctuelle, pas un service. -->
+    <key>KeepAlive</key>
+    <false/>
+
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/vram.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/vram.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+        <!-- Le daemon tourne en root : ais_vram_set appelle `sudo sysctl`,
+             ce qui fonctionne sans mot de passe puisque l'utilisateur EST
+             déjà root. Aucune règle sudoers n'est donc nécessaire. -->
+    </dict>
+
+</dict>
+</plist>

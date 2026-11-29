@@ -1,0 +1,757 @@
+# =============================================================================
+#  ai-stack — SERVICES APPLICATIFS CONTENEURISÉS
+#  Fichier : ~/ai-stack/compose/compose.yml
+# =============================================================================
+#
+#  CE QUI EST ICI, ET CE QUI N'Y EST PAS
+#  -------------------------------------
+#  Ce fichier ne contient QUE des services applicatifs : interfaces web, bases
+#  de données, orchestrateurs. AUCUN moteur d'inférence.
+#
+#  Raison : un conteneur sous macOS tourne dans une machine virtuelle Linux
+#  (Colima/Lima). Cette VM n'a PAS accès au GPU Metal ni au Neural Engine du
+#  M4 Pro. Y placer Ollama, MLX ou ComfyUI reviendrait à faire tourner
+#  l'inférence sur CPU émulé — soit 10 à 30 fois plus lent.
+#  → Les moteurs tournent en natif (bare-metal). Voir scripts/start-*.sh.
+#
+#  COMMENT LES CONTENEURS JOIGNENT LES MOTEURS
+#  -------------------------------------------
+#  Les conteneurs vivent dans la VM ; Ollama et LiteLLM écoutent sur le
+#  loopback de macOS. Le pont est le nom d'hôte ${CONTAINER_HOST_GATEWAY}
+#  (par défaut `host.docker.internal`), déclaré sur chaque service via
+#  `extra_hosts: host-gateway`.
+#  ⚠ Ce pont DOIT être validé après installation : `ai-manager.sh doctor net`.
+#    En cas d'échec, voir scripts/host-bridge-relay.sh (relais socat).
+#
+#  INVOCATION
+#  ----------
+#  Ne lancez jamais `docker compose` à la main : passez par le CLI, qui
+#  injecte le bon --env-file, le bon --project-name et les bons profils.
+#      ai-manager.sh start containers
+#      ai-manager.sh start n8n        (profil ondemand)
+#
+#  Équivalent brut, pour référence :
+#      docker compose \
+#        --project-name "$AI_STACK_PROJECT" \
+#        --env-file "$AI_STACK_ROOT/.env" \
+#        --file "$AI_STACK_COMPOSE_DIR/compose.yml" \
+#        --profile core up -d
+#
+#  PROFILS COMPOSE (stratégie « serverless local », zéro RAM au repos)
+#  ------------------------------------------------------------------
+#      core      services permanents        Open WebUI, AnythingLLM, ai-bus,
+#                                           Qdrant, Postgres, Redis
+#      ondemand  démarrés à la demande      n8n, SearXNG
+#  Un service sans profil démarrerait toujours : tous en ont un, exprès.
+# =============================================================================
+
+# NOTE : la clé `version:` est obsolète depuis Compose v2 et provoque un
+# avertissement. Elle est volontairement absente.
+
+# -----------------------------------------------------------------------------
+#  ANCRES YAML — factorisation des réglages répétés
+# -----------------------------------------------------------------------------
+# Une ancre (&nom) définit un bloc réutilisable ; une référence (*nom) l'insère.
+# Cela garantit que TOUS les conteneurs partagent exactement la même politique
+# de logs et de redémarrage : impossible d'en oublier un.
+
+x-logging: &default-logging
+  # ⚠ POINT CRITIQUE ANTI-SATURATION DU SSD ⚠
+  # Sans ces options, le pilote json-file écrit sans AUCUNE limite de taille.
+  # Un conteneur bavard (ou en boucle d'erreur) remplit le disque virtuel
+  # Colima en une nuit, et le remplissage se voit MAL : les fichiers sont dans
+  # la VM, pas dans le Finder.
+  # Ici : 3 fichiers × 10 Mo = 30 Mo maximum par conteneur, garantis.
+  driver: ${DOCKER_LOG_DRIVER}
+  options:
+    max-size: ${DOCKER_LOG_MAX_SIZE}
+    max-file: "${DOCKER_LOG_MAX_FILE}"
+    # Étiquettes reprises dans chaque ligne de log → filtrage par service.
+    labels: "com.aistack.service"
+
+x-restart: &default-restart
+  # `unless-stopped` et non `always` : si vous arrêtez volontairement un
+  # conteneur pour libérer de la RAM, il ne doit PAS revenir tout seul au
+  # redémarrage de Colima. C'est la base de la stratégie « à la demande ».
+  restart: unless-stopped
+
+x-hostgw: &host-gateway
+  # Crée l'entrée /etc/hosts qui permet au conteneur de joindre l'hôte macOS.
+  # `host-gateway` est un mot-clé résolu par le runtime au démarrage.
+  extra_hosts:
+    - "${CONTAINER_HOST_GATEWAY}:host-gateway"
+
+x-security: &default-security
+  # Interdit à un processus du conteneur d'acquérir de nouveaux privilèges
+  # (setuid, capabilities). Coût nul, gain réel contre une évasion.
+  security_opt:
+    - no-new-privileges:true
+
+x-common: &common
+  <<: [*default-restart, *host-gateway, *default-security]
+  logging: *default-logging
+  environment:
+    # Horodatages cohérents entre l'hôte macOS et les conteneurs Linux.
+    TZ: ${AI_STACK_TZ}
+
+
+# =============================================================================
+#  RÉSEAUX
+# =============================================================================
+networks:
+
+  # Réseau « frontend » : services qui ont besoin de joindre l'hôte macOS
+  # (donc LiteLLM) et, pour certains, Internet.
+  frontend:
+    name: ${COMPOSE_NETWORK_NAME}
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${COMPOSE_NETWORK_SUBNET}
+    driver_opts:
+      # Nom d'interface lisible dans la VM (`ip a`) plutôt qu'un hash.
+      com.docker.network.bridge.name: br-aistack
+
+  # Réseau « backend » : bases de données uniquement.
+  # `internal: true` = AUCUNE route par défaut vers l'extérieur. Qdrant et
+  # Postgres ne peuvent physiquement pas initier de connexion Internet, même
+  # compromis. C'est une garantie du noyau, pas une règle de pare-feu.
+  backend:
+    name: ${COMPOSE_BACKEND_NETWORK_NAME}
+    driver: bridge
+    internal: true
+    ipam:
+      config:
+        - subnet: ${COMPOSE_BACKEND_SUBNET}
+
+
+# =============================================================================
+#  SERVICES
+# =============================================================================
+services:
+
+  # ---------------------------------------------------------------------------
+  #  OPEN WEBUI — interface de chat quotidienne
+  # ---------------------------------------------------------------------------
+  #  Point d'entrée humain de la stack. Ne parle QU'À LiteLLM : l'intégration
+  #  Ollama native est explicitement désactivée, pour qu'aucun appel n'échappe
+  #  au comptage ni au plafond budgétaire.
+  # ---------------------------------------------------------------------------
+  open-webui:
+    <<: *common
+    image: ${OPENWEBUI_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-open-webui
+
+    #  ⚠ PROFIL « ui-a » ET NON « core » — LA RAISON EST MESURÉE, PAS SUPPOSÉE.
+    #
+    #    Le scénario B (LibreChat, voir compose.librechat.yml) remplace cette
+    #    interface. La façon naturelle de l'exclure serait de surcharger son
+    #    profil depuis le fichier de superposition :
+    #
+    #        # compose.librechat.yml
+    #        open-webui:
+    #          profiles: ["jamais"]      ← NE FONCTIONNE PAS
+    #
+    #    Vérification faite avec `docker compose config` : les listes
+    #    `profiles` de deux fichiers sont FUSIONNÉES, pas remplacées. Le
+    #    service se retrouve donc avec ["core", "jamais"] et `--profile core`
+    #    le démarre quand même. Les deux interfaces tourneraient en parallèle,
+    #    chacune consommant sa mémoire, et rien ne le signalerait — sinon
+    #    l'écart entre ce que `status` affiche et ce que l'on croit avoir
+    #    démarré.
+    #
+    #    On ne dépend donc d'AUCUNE sémantique de fusion : les deux interfaces
+    #    ont chacune leur profil, et le CLI en sélectionne exactement un
+    #    d'après AI_STACK_UI. Le choix est déclaratif et symétrique.
+    #
+    #        ui-a  →  Open WebUI      (scénario A, défaut)
+    #        ui-b  →  LibreChat       (scénario B)
+    #
+    #    Conséquence à connaître : `--profile core` seul ne démarre PLUS
+    #    d'interface. C'est `ai-manager.sh start containers` qui compose les
+    #    profils, et lui seul devrait être utilisé.
+    profiles: ["ui-a"]
+    ports:
+      # Format "adresse:port_hôte:port_conteneur".
+      # L'adresse est EXPLICITE : sans elle, Docker publierait sur 0.0.0.0,
+      # c'est-à-dire sur le Wi-Fi et l'Ethernet. Ici, seul le loopback macOS
+      # est exposé ; l'accès distant passe par Tailscale (voir Section 5).
+      - "${OPENWEBUI_BIND}:${OPENWEBUI_PORT}:8080"
+    volumes:
+      # Bind mount (et non volume nommé) : les données restent visibles dans
+      # ~/ai-stack/data/ et sont sauvegardables avec un simple rsync.
+      - ${AI_STACK_DATA}/openwebui:/app/backend/data
+    networks:
+      - frontend
+    labels:
+      com.aistack.service: "open-webui"
+      com.aistack.tier: "interface"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      # --- Connexion à la passerelle unique ---
+      OPENAI_API_BASE_URL: ${OPENWEBUI_OPENAI_API_BASE_URL}
+      OPENAI_API_KEY: ${LITELLM_KEY_CHAT}
+      # --- Verrouillage de la voie d'accès aux modèles ---
+      ENABLE_OLLAMA_API: ${OPENWEBUI_ENABLE_OLLAMA_API}
+      # --- Sessions ---
+      WEBUI_SECRET_KEY: ${OPENWEBUI_SECRET_KEY}
+      WEBUI_AUTH: "true"
+      ENABLE_SIGNUP: ${OPENWEBUI_ENABLE_SIGNUP}
+      # --- Souveraineté : aucun appel sortant non sollicité ---
+      SCARF_NO_ANALYTICS: ${OPENWEBUI_SCARF_NO_ANALYTICS}
+      DO_NOT_TRACK: ${OPENWEBUI_DO_NOT_TRACK}
+      ANONYMIZED_TELEMETRY: ${OPENWEBUI_ANONYMIZED_TELEMETRY}
+      # --- RAG interne d'Open WebUI : embeddings via LiteLLM, pas en local ---
+      # (Open WebUI embarque son propre RAG léger, distinct d'AnythingLLM.)
+      RAG_EMBEDDING_ENGINE: "openai"
+      RAG_OPENAI_API_BASE_URL: ${OPENWEBUI_OPENAI_API_BASE_URL}
+      RAG_OPENAI_API_KEY: ${LITELLM_KEY_CHAT}
+      RAG_EMBEDDING_MODEL: "local-embed"
+      # --- Audio : dicter et écouter, via LiteLLM ---
+      # ⭐ Le micro et la voix passent par la MÊME passerelle que le texte :
+      #   mêmes clés, même comptage, même plafond. L'audio n'est pas un cas
+      #   particulier de l'architecture, c'est une modalité de plus.
+      AUDIO_STT_ENGINE: "openai"
+      AUDIO_STT_OPENAI_API_BASE_URL: ${OPENWEBUI_OPENAI_API_BASE_URL}
+      AUDIO_STT_OPENAI_API_KEY: ${LITELLM_KEY_CHAT}
+      AUDIO_STT_MODEL: "local-stt"
+      AUDIO_TTS_ENGINE: "openai"
+      AUDIO_TTS_OPENAI_API_BASE_URL: ${OPENWEBUI_OPENAI_API_BASE_URL}
+      AUDIO_TTS_OPENAI_API_KEY: ${LITELLM_KEY_CHAT}
+      AUDIO_TTS_MODEL: "local-tts"
+      AUDIO_TTS_VOICE: ${AUDIO_TTS_VOICE}
+
+      # --- Bus de capacités : outils disponibles dans la conversation ---
+      #
+      #  Open WebUI consomme nativement un serveur d'outils décrit en OpenAPI.
+      #  Déclarer la connexion ici évite d'avoir à la ressaisir dans l'interface
+      #  après chaque recréation du conteneur.
+      #
+      #  ⚠ TROIS PIÈGES, TOUS VÉRIFIÉS EN AMONT — ne pas simplifier ce bloc :
+      #
+      #  1. LE FORMAT EST COMPLET, PAS MINIMAL. Les champs `type`, `spec_type`,
+      #     `config` et `info` ne sont pas décoratifs : un objet réduit à
+      #     {url, path, auth_type, key} est accepté au démarrage mais l'outil
+      #     n'apparaît jamais dans la conversation.
+      #
+      #  2. CETTE VARIABLE N'EST PAS DOCUMENTÉE EN AMONT. Elle existe et
+      #     fonctionne, mais elle ne figure pas dans la référence des variables
+      #     d'environnement d'Open WebUI : son format peut donc changer sans
+      #     préavis ni note de version. Après toute montée de version, vérifier
+      #     que l'outil est toujours listé dans la conversation.
+      #
+      #  3. IL FAUT PARFOIS « VALIDER » UNE FOIS DANS L'INTERFACE. Sur certaines
+      #     versions, la connexion déclarée par variable n'est pas persistée en
+      #     base tant qu'on ne l'a pas ouverte et enregistrée une fois dans
+      #     Paramètres → Outils externes. C'est une manipulation unique, à faire
+      #     après la première installation.
+      #
+      #  Si l'outil reste introuvable : `ai-manager.sh doctor bus` d'abord (le
+      #  bus répond-il ?), puis déclaration manuelle dans l'interface — le bus
+      #  reste appelable par les agents et n8n même si Open WebUI ne le voit pas.
+      #  NOTE YAML : `>-` est un scalaire « replié ». Toutes les lignes de
+      #  continuation sont ici au MÊME niveau d'indentation, ce qui les fait
+      #  fusionner en une seule ligne séparée par des espaces. Une ligne
+      #  plus indentée conserverait son retour à la ligne — inoffensif pour
+      #  un analyseur JSON, mais autant ne pas en dépendre.
+      TOOL_SERVER_CONNECTIONS: >-
+        [{"type":"openapi",
+        "url":"${AIBUS_URL_FROM_CONTAINER}",
+        "spec_type":"url",
+        "spec":"",
+        "path":"openapi.json",
+        "auth_type":"bearer",
+        "key":"${AIBUS_API_KEY}",
+        "config":{"enable":true},
+        "info":{"id":"ai-bus",
+        "name":"Bus de capacités",
+        "description":"RAG, image, audio, fichiers et recherche web"}}]
+
+      # --- Recherche web privée via SearXNG ---
+      ENABLE_RAG_WEB_SEARCH: ${OPENWEBUI_ENABLE_RAG_WEB_SEARCH}
+      RAG_WEB_SEARCH_ENGINE: ${OPENWEBUI_RAG_WEB_SEARCH_ENGINE}
+      SEARXNG_QUERY_URL: "http://searxng:8080/search?q=<query>&format=json"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ---------------------------------------------------------------------------
+  #  ANYTHINGLLM — gestion documentaire et RAG avancé
+  # ---------------------------------------------------------------------------
+  #  Notion de « Workspace » : chaque espace a ses documents, son modèle, son
+  #  prompt système et sa collection vectorielle. C'est ce cloisonnement qui
+  #  distingue AnythingLLM d'un simple chat avec pièces jointes.
+  #
+  #  ARCHITECTURE INTERNE (important pour comprendre le port 8888) :
+  #  l'image officielle fait tourner DEUX processus dans un même conteneur :
+  #    1. le serveur applicatif Node.js          → port 3001
+  #    2. le « collector » d'extraction documents → port 8888
+  #  Le collector reçoit un PDF/DOCX/URL, en extrait le texte, le découpe et le
+  #  renvoie au serveur. Il n'est appelé QUE par le serveur, en 127.0.0.1 à
+  #  l'intérieur du conteneur → il n'est PAS publié sur l'hôte. L'exposer
+  #  ouvrirait une surface d'attaque (upload de fichier arbitraire) sans aucun
+  #  bénéfice.
+  # ---------------------------------------------------------------------------
+  anythingllm:
+    <<: *common
+    image: ${ANYTHINGLLM_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-anythingllm
+    profiles: ["core"]
+    ports:
+      - "${ANYTHINGLLM_BIND}:${ANYTHINGLLM_PORT}:3001"
+      # ⚠ Le port ${ANYTHINGLLM_COLLECTOR_PORT} (8888) reste INTERNE au
+      #   conteneur. Ne le publiez que pour un débogage ponctuel, jamais en
+      #   fonctionnement normal.
+    volumes:
+      # Tout l'état d'AnythingLLM (SQLite, documents vectorisés, cache) :
+      - ${ANYTHINGLLM_STORAGE}:/app/server/storage
+      # « Hot directory » : tout fichier déposé ici est ingéré automatiquement.
+      # C'est le moyen le plus simple d'alimenter le RAG depuis le Finder.
+      - ${ANYTHINGLLM_HOTDIR}:/app/collector/hotdir
+    networks:
+      # frontend : pour joindre LiteLLM sur l'hôte
+      - frontend
+      # backend  : pour joindre Qdrant, qui n'est sur aucun réseau routable
+      - backend
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    labels:
+      com.aistack.service: "anythingllm"
+      com.aistack.tier: "interface"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      STORAGE_DIR: "/app/server/storage"
+      SERVER_PORT: "3001"
+      JWT_SECRET: ${ANYTHINGLLM_JWT_SECRET}
+      DISABLE_TELEMETRY: "true"
+      # --- LLM : « Generic OpenAI » pointé sur LiteLLM ---
+      LLM_PROVIDER: ${ANYTHINGLLM_LLM_PROVIDER}
+      GENERIC_OPEN_AI_BASE_PATH: ${LITELLM_URL_FROM_CONTAINER}/v1
+      GENERIC_OPEN_AI_API_KEY: ${LITELLM_KEY_RAG}
+      GENERIC_OPEN_AI_MODEL_PREF: "local-chat"
+      GENERIC_OPEN_AI_MODEL_TOKEN_LIMIT: "32768"
+      # --- Embeddings : LiteLLM également, pour tout compter au même endroit ---
+      EMBEDDING_ENGINE: ${ANYTHINGLLM_EMBEDDING_ENGINE}
+      EMBEDDING_BASE_PATH: ${LITELLM_URL_FROM_CONTAINER}/v1
+      EMBEDDING_MODEL_PREF: "local-embed"
+      EMBEDDING_API_KEY: ${LITELLM_KEY_RAG}
+      # Taille des passages, en tokens. 512-1024 est le compromis usuel :
+      # assez grand pour porter du sens, assez petit pour rester précis.
+      EMBEDDING_MODEL_MAX_CHUNK_LENGTH: "1024"
+      # --- Base vectorielle ---
+      VECTOR_DB: ${ANYTHINGLLM_VECTOR_DB}
+      # Résolution par le DNS interne de Docker : `qdrant` est le nom du
+      # service. Aucune IP en dur, donc aucun réglage à reprendre si le
+      # sous-réseau change.
+      QDRANT_ENDPOINT: ${QDRANT_INTERNAL_URL}
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:3001/api/ping || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 90s
+
+  # ---------------------------------------------------------------------------
+  #  QDRANT — moteur de recherche vectorielle
+  # ---------------------------------------------------------------------------
+  #  Écrit en Rust, empreinte mémoire faible, index HNSW quantifiable.
+  #  Choisi plutôt que Chroma (l'option intégrée d'AnythingLLM) parce qu'il
+  #  supporte le filtrage par métadonnées à grande échelle, la quantification
+  #  scalaire (÷4 sur la RAM d'index) et le stockage mmap sur disque — trois
+  #  propriétés qui comptent quand la mémoire unifiée est disputée par le GPU.
+  #
+  #  ISOLATION : uniquement sur le réseau `backend` (internal: true). Qdrant
+  #  n'a aucune route vers Internet et n'est pas publié sur l'hôte.
+  # ---------------------------------------------------------------------------
+  qdrant:
+    <<: *common
+    image: ${QDRANT_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-qdrant
+    profiles: ["core"]
+    volumes:
+      - ${AI_STACK_DATA}/qdrant:/qdrant/storage
+    networks:
+      - backend
+    labels:
+      com.aistack.service: "qdrant"
+      com.aistack.tier: "database"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      # Authentification par clé : sans elle, tout conteneur du réseau backend
+      # pourrait lire ou effacer l'index documentaire.
+      QDRANT__SERVICE__API_KEY: ${QDRANT_API_KEY}
+      # Interface web d'administration : désactivée, elle n'est pas nécessaire
+      # au fonctionnement et élargit la surface exposée.
+      QDRANT__SERVICE__ENABLE_STATIC_CONTENT: "false"
+      QDRANT__TELEMETRY_DISABLED: "true"
+      # Journalisation sobre : Qdrant est très bavard en niveau DEBUG.
+      QDRANT__LOG_LEVEL: "INFO"
+      # Stockage des vecteurs sur disque au-delà de ce seuil (Ko) : préserve
+      # la mémoire unifiée, qui doit rester disponible pour Metal.
+      QDRANT__STORAGE__OPTIMIZERS__MEMMAP_THRESHOLD_KB: "20000"
+    healthcheck:
+      # Qdrant expose /healthz. On utilise bash car l'image ne contient ni
+      # curl ni wget.
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  #  POSTGRESQL — état de LiteLLM
+  # ---------------------------------------------------------------------------
+  #  Sans base, LiteLLM oublie les clés virtuelles, les budgets et l'historique
+  #  de dépense à chaque redémarrage — donc plus aucun garde-fou financier.
+  #  C'est la seule raison de sa présence : il ne stocke aucune donnée métier.
+  #
+  #  Publié sur le loopback (et pas seulement sur `backend`) parce que LiteLLM
+  #  tourne en bare-metal sur macOS et doit pouvoir s'y connecter.
+  # ---------------------------------------------------------------------------
+  postgres:
+    <<: *common
+    image: ${POSTGRES_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-postgres
+    profiles: ["core"]
+    ports:
+      - "${LOOPBACK_ADDR}:${POSTGRES_PORT}:5432"
+    volumes:
+      - ${AI_STACK_DATA}/postgres:/var/lib/postgresql/data
+    networks:
+      - backend
+    labels:
+      com.aistack.service: "postgres"
+      com.aistack.tier: "database"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      POSTGRES_DB: ${POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      # scram-sha-256 : refuse toute connexion en md5 ou en trust.
+      POSTGRES_INITDB_ARGS: "--auth-host=scram-sha-256"
+    command:
+      # Réglages volontairement modestes : cette base porte quelques milliers
+      # de lignes de comptabilité, pas un entrepôt de données. Chaque Mo
+      # économisé ici reste disponible pour Metal.
+      - "postgres"
+      - "-c"
+      - "shared_buffers=128MB"
+      - "-c"
+      - "max_connections=50"
+      - "-c"
+      - "log_min_duration_statement=2000"   # ne journalise que le très lent
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 20s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  #  REDIS — cache de réponses LiteLLM
+  # ---------------------------------------------------------------------------
+  #  Première ligne de défense budgétaire : deux appels identiques ne sont
+  #  facturés qu'une fois. En usage agentique (relances, boucles), le taux de
+  #  succès dépasse souvent 20 %.
+  #  Politique `allkeys-lru` + `maxmemory` : le cache ne peut PAS grossir sans
+  #  limite ; il évince les entrées les moins récemment utilisées.
+  # ---------------------------------------------------------------------------
+  redis:
+    <<: *common
+    image: ${REDIS_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-redis
+    profiles: ["core"]
+    ports:
+      - "${LOOPBACK_ADDR}:${REDIS_PORT}:6379"
+    volumes:
+      - ${AI_STACK_DATA}/redis:/data
+    networks:
+      - backend
+    labels:
+      com.aistack.service: "redis"
+      com.aistack.tier: "database"
+    command:
+      - "redis-server"
+      - "--requirepass"
+      - "${REDIS_PASSWORD}"
+      - "--maxmemory"
+      - "${REDIS_MAXMEMORY}"
+      - "--maxmemory-policy"
+      - "${REDIS_MAXMEMORY_POLICY}"
+      # `appendonly no` : c'est un cache. Perdre son contenu au redémarrage
+      # n'a aucune conséquence, et on épargne des écritures SSD permanentes.
+      - "--appendonly"
+      - "no"
+      - "--save"
+      - ""
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    environment:
+      TZ: ${AI_STACK_TZ}
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+  # ---------------------------------------------------------------------------
+  #  AI-BUS — LE BUS DE CAPACITÉS
+  # ---------------------------------------------------------------------------
+  #  ⭐ LA PIÈCE QUI REND LA STACK TRANSVERSE.
+  #
+  #  LiteLLM unifie les MODÈLES ; ai-bus unifie les CAPACITÉS. Il expose la
+  #  recherche documentaire, la génération d'image, l'audio, l'accès aux
+  #  fichiers et la recherche web comme une API unique, consommable par
+  #  n'importe quel client de la stack — interface, agent ou workflow.
+  #
+  #  POURQUOI IL EST SUR LES DEUX RÉSEAUX
+  #  ------------------------------------
+  #  C'est le seul montage qui préserve toutes les garanties à la fois :
+  #    · `backend`  → il joint Qdrant, qui reste `internal: true`. La base
+  #                   vectorielle ne gagne AUCUNE route vers Internet.
+  #    · `frontend` → il joint LiteLLM, ComfyUI et l'audio sur l'hôte, et
+  #                   SearXNG dans la VM.
+  #  Un bus bare-metal aurait obligé à publier Qdrant sur l'hôte, donc à le
+  #  sortir de son isolation : on aurait troqué une garantie du noyau contre
+  #  une commodité.
+  # ---------------------------------------------------------------------------
+  ai-bus:
+    <<: *common
+    # Image construite localement : le bus est du code à nous, pas un produit
+    # tiers. Le contexte de build est services/ai-bus/.
+    build:
+      context: ${AI_STACK_ROOT}/services/ai-bus
+      dockerfile: Dockerfile
+    image: ${AI_STACK_PROJECT}/ai-bus:1.0.0
+    container_name: ${AI_STACK_PROJECT}-ai-bus
+    profiles: ["core"]
+
+    # ⚠ CES DEUX LIGNES SONT LA RAISON D'ÊTRE DU BUS — NE JAMAIS LES RETIRER.
+    #
+    #  Le bus est, avec AnythingLLM, l'UN DES DEUX SEULS services présents sur
+    #  les deux réseaux. C'est précisément ce qui permet à Qdrant de rester en
+    #  `internal: true` sans être publié sur l'hôte : le bus est le seul pont,
+    #  et il est auditable.
+    #
+    #  Elles ont manqué dans une version livrée, et la panne mérite d'être
+    #  racontée parce qu'elle était PARFAITEMENT SILENCIEUSE. Sans clé
+    #  `networks:`, Compose rattache le service au réseau `default` implicite :
+    #  le conteneur démarre, son healthcheck (qui n'interroge que son propre
+    #  localhost) passe au vert, `docker ps` affiche `healthy`, et
+    #  `ai-manager.sh status` affiche une ligne verte. Pendant ce temps :
+    #    · ai-bus → qdrant   : NXDOMAIN  → /rag/search ne rend JAMAIS rien
+    #    · ai-bus → searxng  : NXDOMAIN  → /web/search idem
+    #    · open-webui → ai-bus : NXDOMAIN → l'outil n'apparaît pas dans le chat
+    #    · n8n → ai-bus      : NXDOMAIN  → tout nœud HTTP vers le bus échoue
+    #  Autrement dit : la pièce qui rend la stack transverse était débranchée,
+    #  et tous les voyants étaient au vert.
+    networks:
+      - frontend
+      - backend
+
+    ports:
+      # Publié sur le loopback pour que les agents NATIFS (CrewAI, scripts)
+      # puissent l'appeler. Les conteneurs, eux, passent par le DNS interne.
+      - "${AIBUS_BIND}:${AIBUS_PORT}:8000"
+    volumes:
+      # Écriture : c'est par ici que /rag/ingest dépose les documents.
+      - ${ANYTHINGLLM_HOTDIR}:/data/hotdir:rw
+      # Le bac à sable des agents, en LECTURE SEULE. Le bus expose des
+      # fichiers, il n'en modifie jamais : /files/list et /files/read sont les
+      # seules routes concernées, et elles ne font que lire.
+      - ${AI_STACK_SANDBOX}:/data/sandbox:ro
+      # Gabarits ComfyUI, en LECTURE SEULE.
+      #  ⚠ MONTÉS, pas copiés dans l'image. Un graphe ComfyUI est de la
+      #  CONFIGURATION, pas du code : le graver dans l'image obligerait à
+      #  reconstruire le conteneur à chaque changement de modèle de diffusion,
+      #  de ControlNet ou de LoRA — exactement ce que le contrat « le graphe est
+      #  la configuration, l'API ne change pas » promet d'éviter.
+      #  Ici, on édite le fichier et on relance l'appel.
+      - ${AI_STACK_DATA}/comfyui/workflows:/app/workflows:ro
+    depends_on:
+      qdrant:
+        condition: service_healthy
+    labels:
+      com.aistack.service: "ai-bus"
+      com.aistack.tier: "capacites"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      AIBUS_API_KEY: ${AIBUS_API_KEY}
+      # Le bus appelle LiteLLM comme n'importe quel autre client : avec sa
+      # propre clé virtuelle, donc son propre plafond et sa propre trace.
+      LITELLM_URL: ${LITELLM_URL_FROM_CONTAINER}
+      LITELLM_KEY: ${LITELLM_KEY_BUS}
+      # Qdrant par le DNS interne du réseau backend — jamais une IP en dur.
+      QDRANT_URL: ${QDRANT_INTERNAL_URL}
+      QDRANT_API_KEY: ${QDRANT_API_KEY}
+      QDRANT_COLLECTION: ${QDRANT_COLLECTION}
+      # Dimension attendue : sert au contrôle de cohérence exposé par /health.
+      # Une collection construite avec un autre modèle d'embedding donne des
+      # résultats faux SANS erreur — c'est la panne qu'on veut rendre visible.
+      OLLAMA_MODEL_EMBED_DIM: ${OLLAMA_MODEL_EMBED_DIM}
+      # Services natifs de l'hôte, atteints par le pont.
+      COMFYUI_URL: ${COMFYUI_URL_FROM_CONTAINER}
+      SEARXNG_URL: "http://searxng:8080"
+      HOTDIR: "/data/hotdir"
+      SANDBOX: "/data/sandbox"
+      AIBUS_RAG_TOP_K: ${AIBUS_RAG_TOP_K}
+      AIBUS_RAG_TOP_N: ${AIBUS_RAG_TOP_N}
+      AIBUS_IMAGE_TIMEOUT: ${AIBUS_IMAGE_TIMEOUT}
+      AIBUS_MAX_UPLOAD_MB: ${AIBUS_MAX_UPLOAD_MB}
+      # Plafond de LECTURE de /files/read — distinct du plafond d'ENVOI :
+      # on ingère des documents de 200 Mo, on ne relit jamais 200 Mo de texte
+      # dans une réponse JSON qu'un agent reverserait dans sa fenêtre.
+      AIBUS_MAX_READ_BYTES: ${AIBUS_MAX_READ_BYTES}
+      # Seule sortie de la stack que les limites de LiteLLM ne bornent pas :
+      # sans elle, un agent en boucle fait bannir l'IP du domicile par les
+      # moteurs de recherche publics.
+      AIBUS_WEB_SEARCH_RPM: ${AIBUS_WEB_SEARCH_RPM}
+      AUDIO_STT_LANGUAGE: ${AUDIO_STT_LANGUAGE}
+    healthcheck:
+      test: ["CMD-SHELL", "python -c \"import urllib.request;urllib.request.urlopen('http://localhost:8000/health')\" || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
+
+  # ---------------------------------------------------------------------------
+  #  N8N — orchestrateur d'automatisation (PROFIL ONDEMAND)
+  # ---------------------------------------------------------------------------
+  #  Deuxième des trois orchestrateurs. Modèle : workflows visuels persistants,
+  #  déclenchés par webhook, planification ou événement externe.
+  #
+  #  ⚠ IL N'EST PAS DANS LE PROFIL `core`, DÉLIBÉRÉMENT.
+  #  n8n (Node.js + éditeur web) consomme 400 Mo à 1 Go de RAM au repos, pour
+  #  un usage typiquement occasionnel. Le laisser tourner en permanence, c'est
+  #  retirer un gigaoctet à Metal 24 h/24 pour quelques exécutions par semaine.
+  #      Démarrage :  ai-manager.sh start n8n
+  #      Arrêt      :  ai-manager.sh stop n8n
+  # ---------------------------------------------------------------------------
+  n8n:
+    <<: *common
+    image: ${N8N_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-n8n
+    profiles: ["ondemand"]
+    ports:
+      - "${N8N_BIND}:${N8N_PORT}:5678"
+    volumes:
+      - ${AI_STACK_DATA}/n8n:/home/node/.n8n
+      # Accès en LECTURE SEULE au bac à sable : un workflow peut lire les
+      # fichiers déposés par un agent, jamais écrire ailleurs.
+      - ${AI_STACK_SANDBOX}:/data/sandbox:ro
+    networks:
+      - frontend
+    labels:
+      com.aistack.service: "n8n"
+      com.aistack.tier: "orchestration"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      GENERIC_TIMEZONE: ${AI_STACK_TZ}
+      # Chiffre les credentials stockés. LE PERDRE REND LES WORKFLOWS
+      # INUTILISABLES : à sauvegarder au même titre qu'une clé privée.
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY}
+      # Défense en profondeur : même derrière Tailscale, on exige un mot de passe.
+      # ⚠ N8N_BASIC_AUTH_* A ÉTÉ RETIRÉ DANS n8n 1.0 — NE PAS LE REMETTRE.
+      #
+      #   Ces trois variables figuraient ici et dans .env, avec un mot de passe
+      #   généré par `secrets init`. Sur n8n 1.x elles sont IGNORÉES : le
+      #   conteneur démarre, ne journalise rien, et sert son assistant de
+      #   création de compte propriétaire à qui l'atteint. La stack déclarait
+      #   donc une protection qui n'existait pas, et fabriquait un secret qui
+      #   ne protégeait rien — la pire combinaison, puisqu'elle dissuade de
+      #   chercher plus loin.
+      #
+      #   Ce qui protège réellement n8n dans cette architecture :
+      #     1. la liaison sur la boucle locale (${N8N_BIND}) — rien n'est
+      #        joignable depuis le réseau local ;
+      #     2. le mesh VPN pour l'accès distant, sans aucun port ouvert ;
+      #     3. le compte propriétaire créé à la PREMIÈRE visite. Voir ADR-004 :
+      #        cette première visite doit être faite tout de suite après
+      #        l'installation, depuis la machine elle-même.
+      #
+      #   N8N_ENCRYPTION_KEY, en revanche, reste essentielle : elle chiffre les
+      #   identifiants que les workflows stockent. La perdre rend TOUS les
+      #   identifiants enregistrés illisibles — d'où sa présence dans BACKUP.
+      #
+      # Sans ceci, n8n refuse la connexion dès qu'on l'atteint autrement qu'en
+      # http://localhost — donc précisément par le mesh VPN, où l'adresse est
+      # une IP Tailscale en HTTP simple. Le symptôme est un formulaire qui se
+      # recharge sans message d'erreur : introuvable sans connaître ce réglage.
+      N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE}
+      N8N_DIAGNOSTICS_ENABLED: ${N8N_DIAGNOSTICS_ENABLED}
+      N8N_VERSION_NOTIFICATIONS_ENABLED: ${N8N_VERSION_NOTIFICATIONS_ENABLED}
+      # Endpoint LLM des nœuds IA : LiteLLM avec la clé `automation`.
+      OPENAI_API_BASE_URL: ${LITELLM_URL_FROM_CONTAINER}/v1
+      OPENAI_API_KEY: ${LITELLM_KEY_AUTOMATION}
+      # ⭐ Bus de capacités : c'est ce qui permet à un workflow n8n de chercher
+      # dans le corpus, de transcrire un enregistrement ou de générer une
+      # image — via un simple nœud HTTP Request. Sans cette adresse, n8n ne
+      # sait que causer aux modèles, pas travailler sur vos données.
+      AIBUS_URL: ${AIBUS_URL_FROM_CONTAINER}
+      AIBUS_API_KEY: ${AIBUS_API_KEY}
+      # Purge automatique de l'historique d'exécution : sans elle, la base
+      # SQLite de n8n grossit indéfiniment (chaque exécution stocke ses
+      # données d'entrée/sortie).
+      EXECUTIONS_DATA_PRUNE: "true"
+      EXECUTIONS_DATA_MAX_AGE: "168"        # heures → 7 jours
+      EXECUTIONS_DATA_PRUNE_MAX_COUNT: "5000"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+  # ---------------------------------------------------------------------------
+  #  SEARXNG — métamoteur de recherche privé (PROFIL ONDEMAND)
+  # ---------------------------------------------------------------------------
+  #  Donne à Open WebUI et aux agents une capacité de recherche web SANS
+  #  contrat d'API et sans transmettre la requête à un fournisseur unique :
+  #  SearXNG interroge plusieurs moteurs et agrège localement.
+  #  Non publié en permanence : c'est un service d'appoint.
+  # ---------------------------------------------------------------------------
+  searxng:
+    <<: *common
+    image: ${SEARXNG_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-searxng
+    profiles: ["ondemand"]
+    ports:
+      - "${SEARXNG_BIND}:${SEARXNG_PORT}:8080"
+    volumes:
+      - ${AI_STACK_CONF}/searxng:/etc/searxng:rw
+    networks:
+      - frontend
+    labels:
+      com.aistack.service: "searxng"
+      com.aistack.tier: "outil"
+    environment:
+      TZ: ${AI_STACK_TZ}
+      # URL de base annoncée par l'application (liens, formulaires).
+      SEARXNG_BASE_URL: "http://${SEARXNG_BIND}:${SEARXNG_PORT}/"
+      SEARXNG_SECRET: ${SEARXNG_SECRET}
+    cap_drop:
+      # SearXNG n'a besoin d'aucune capability Linux privilégiée.
+      - ALL
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null || exit 1"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+# =============================================================================
+#  FIN DU FICHIER
+#
+#  RAPPEL — CE QUI N'EST VOLONTAIREMENT PAS ICI :
+#    Ollama, MLX, llama.cpp, ComfyUI  → bare-metal (accès Metal/ANE)
+#    LiteLLM                          → bare-metal (doit survivre à Colima)
+#    Tailscale                        → démon macOS natif
+#
+#  VÉRIFIER LA CONFIGURATION EFFECTIVE (interpolation des variables résolue) :
+#      ai-manager.sh compose config
+# =============================================================================

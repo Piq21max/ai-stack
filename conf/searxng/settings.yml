@@ -1,0 +1,97 @@
+# =============================================================================
+#  ai-stack — SEARXNG : MÉTAMOTEUR DE RECHERCHE PRIVÉ
+#  Fichier : ~/ai-stack/conf/searxng/settings.yml
+# =============================================================================
+#
+#  RÔLE DANS LA STACK
+#  ------------------
+#  Donne à Open WebUI et aux agents une capacité de recherche web sans contrat
+#  d'API et sans confier toutes les requêtes à un fournisseur unique : SearXNG
+#  interroge plusieurs moteurs, agrège les résultats localement et ne conserve
+#  aucun historique.
+#
+#  ⚠ RÉGLAGE CRITIQUE : LE FORMAT JSON
+#  -----------------------------------
+#  Par défaut, SearXNG ne sert que du HTML. Open WebUI et les agents ont besoin
+#  du format `json` : sans l'ajouter à `search.formats`, la recherche web
+#  échoue avec une erreur 403 très peu explicite. C'est le piège numéro un de
+#  l'intégration SearXNG + Open WebUI.
+# =============================================================================
+
+use_default_settings: true
+
+general:
+  # Nom affiché dans l'interface.
+  instance_name: "ai-stack search"
+  # Aucune page de contact : instance strictement privée.
+  contact_url: false
+  # Désactive les statistiques d'usage des moteurs (écritures inutiles).
+  enable_metrics: false
+
+server:
+  # ⚠ Remplacé à l'installation par la valeur de SEARXNG_SECRET (.env).
+  # Une instance avec le secret par défaut refuse de démarrer.
+  secret_key: "__SEARXNG_SECRET__"
+  # Écoute à l'intérieur du conteneur ; la publication sur l'hôte est gérée
+  # par compose.yml (loopback uniquement).
+  bind_address: "0.0.0.0"
+  port: 8080
+  # Limitation de débit : inutile sur une instance mono-utilisateur, et elle
+  # bloquerait les rafales d'un agent effectuant plusieurs recherches.
+  limiter: false
+  # Pas de moteur d'image : réduit la surface et la charge.
+  image_proxy: false
+
+search:
+  # ⚠ LE RÉGLAGE QUI COMPTE : `json` est indispensable à Open WebUI.
+  formats:
+    - html
+    - json
+  # Langue par défaut des résultats.
+  default_lang: "fr"
+  # Filtrage du contenu : "0" aucun, "1" modéré, "2" strict.
+  safe_search: 0
+  # Délai maximal accordé à l'ensemble des moteurs interrogés.
+  # Au-delà, on rend les résultats déjà obtenus plutôt que de faire attendre.
+  max_page: 3
+
+ui:
+  default_locale: "fr"
+  # Interface sobre : cette instance est surtout consommée par API.
+  infinite_scroll: false
+  center_alignment: true
+
+# -----------------------------------------------------------------------------
+#  MOTEURS
+# -----------------------------------------------------------------------------
+#  On désactive ceux qui exigent une clé d'API ou qui bloquent fréquemment les
+#  requêtes automatisées : un moteur qui échoue une fois sur deux dégrade la
+#  qualité des réponses plus qu'il ne l'améliore.
+engines:
+  - name: google
+    disabled: false
+  - name: duckduckgo
+    disabled: false
+  - name: brave
+    disabled: false
+  - name: wikipedia
+    disabled: false
+  - name: qwant
+    disabled: false
+  # Moteurs d'images et de vidéos : sans objet pour un usage RAG textuel.
+  - name: google images
+    disabled: true
+  - name: youtube
+    disabled: true
+
+# -----------------------------------------------------------------------------
+#  CONFIDENTIALITÉ
+# -----------------------------------------------------------------------------
+outgoing:
+  # Délai par moteur.
+  request_timeout: 6.0
+  # Nombre de connexions simultanées vers les moteurs.
+  pool_connections: 20
+  pool_maxsize: 10
+  # Ne transmet AUCUN en-tête permettant de relier deux requêtes entre elles.
+  enable_http2: true

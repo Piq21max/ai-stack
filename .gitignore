@@ -1,38 +1,73 @@
-# ─── Secrets — RIEN de tout cela ne doit partir sur GitHub ────────────────
-# .env porte les 21 secrets générés, les clés cloud et les budgets.
-# Seul .env.example, sans aucune valeur réelle, est versionné.
-.env
-.env.*
-!.env.example
-*.pem
-*.key
+# =============================================================================
+#  ai-stack — EXCLUSIONS DE VERSIONNEMENT
+# =============================================================================
+#  Ce qui est versionné : la CONFIGURATION et le CODE.
+#  Ce qui ne l'est pas : les SECRETS, les DONNÉES et tout ce qui se régénère.
+# =============================================================================
 
-# ─── Données et volumes (bind mounts) ─────────────────────────────────────
-# Les poids de modèles représentent 100 à 400 Go et se retéléchargent.
-data/
+# --- SECRETS : jamais, sous aucun prétexte -----------------------------------
+.env
+*.key
+*.pem
+backups/**
+#  ⚠ secrets/ contient le compte de service Google (Vertex AI). Ce fichier
+#    JSON ne correspond à AUCUN des motifs ci-dessus : ni .env, ni *.key,
+#    ni *.pem. Sans cette ligne, un `git add -A` après une modification de
+#    conf/ emporte une clé privée dans l'historique — et `chmod 600` ne
+#    protège de rien contre Git.
+secrets/
+
+# --- DONNÉES : volumineuses, régénérables ou personnelles --------------------
+#  ⚠ Forme « rep/** » et NON « rep/ » : la seconde exclut le RÉPERTOIRE,
+#    git cesse d'y descendre, et plus aucune négation ne peut rétablir le
+#    moindre fichier — pas même un .gitkeep. Constaté en montant ce dépôt :
+#    une seule des trente .gitkeep survivait, et un clone rendait une
+#    arborescence amputée de ses répertoires de travail.
+data/**
+logs/**
+runtime/**
+venvs/**
+sandbox/**
+
+# --- Sorties d'agents --------------------------------------------------------
+agents/inbox/*.json
+agents/outbox/**
+!agents/inbox/.gitkeep
+!agents/outbox/.gitkeep
+
+# --- Divers macOS et Python --------------------------------------------------
+.DS_Store
+__pycache__/
+*.pyc
+.venv/
+
+# --- RÉ-INCLUSIONS propres au DÉPÔT ------------------------------------------
+#  L'arborescence livrée porte des .gitkeep qui matérialisent data/, logs/,
+#  runtime/ et sandbox/. Les règles ci-dessus les emportaient : un clone
+#  donnait alors une arborescence amputée de ses répertoires de travail,
+#  là où l'archive .zip les contient. On les rétablit — eux, et rien d'autre.
+#
+#  ⚠ Git ne ré-inclut PAS un fichier dont un répertoire PARENT est exclu.
+#    D'où les trois lignes par répertoire : exclure le contenu (`data/**`),
+#    ré-autoriser la descente (`!data/**/`), puis le seul fichier voulu.
+!.env.example
+!agents/inbox/EXEMPLE-tache.json.template
+
+!data/**/
 !data/**/.gitkeep
 !data/comfyui/workflows/README.md
 
-# ─── Environnements Python — 5 venvs, reconstruits par 20-setup-python-venvs.sh
-venvs/
-__pycache__/
-*.py[cod]
-.Python
-
-# ─── Journaux, état volatil, sauvegardes ──────────────────────────────────
-logs/
+!logs/**/
 !logs/**/.gitkeep
-runtime/
-backups/
-sandbox/
+
+!runtime/**/
+!runtime/**/.gitkeep
+
+!sandbox/**/
 !sandbox/**/.gitkeep
 
-# ─── Sorties d'agents ─────────────────────────────────────────────────────
-agents/outbox/*
-!agents/outbox/.gitkeep
-agents/inbox/*
-!agents/inbox/.gitkeep
-!agents/inbox/EXEMPLE-tache.json.template
+!backups/**/
+!backups/**/.gitkeep
 
-# ─── macOS ────────────────────────────────────────────────────────────────
-.DS_Store
+!venvs/**/
+!venvs/**/.gitkeep

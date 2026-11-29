@@ -1,0 +1,123 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : FILET DE SÉCURITÉ DE PURGE DES JOURNAUX
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.logrotate.plist
+  =============================================================================
+
+   PLACE DANS LA STRATÉGIE ANTI-EXPLOSION DES JOURNAUX
+   ===================================================
+   Trois niveaux, complémentaires et volontairement redondants :
+
+     NIVEAU 1 — CONTENEURS
+       `logging.options.max-size` / `max-file` dans compose.yml.
+       Borne DURE appliquée par le démon Docker lui-même : 3 × 10 Mo par
+       conteneur, jamais plus. Rien à planifier.
+
+     NIVEAU 2 — PROCESSUS NATIFS
+       newsyslog (natif macOS), via /etc/newsyslog.d/ai-stack.conf.
+       Rotation + compression gzip dès qu'un fichier dépasse le seuil.
+       Déclenché par le système toutes les 30 minutes environ.
+
+     NIVEAU 3 — CE FICHIER
+       `ai-manager.sh logs purge`, exécuté quotidiennement.
+       Couvre ce que les deux premiers ne voient pas :
+         * la RÉTENTION EN JOURS des archives compressées (newsyslog ne
+           raisonne qu'en nombre de fichiers conservés) ;
+         * le QUOTA GLOBAL en mégaoctets sur l'ensemble de logs/ ;
+         * la TRONCATURE d'un journal actif qui aurait explosé entre deux
+           passages de newsyslog (boucle d'erreur, mode debug oublié).
+
+   POURQUOI TROIS NIVEAUX PLUTÔT QU'UN
+   ====================================
+   Parce qu'ils échouent différemment. Un conteneur mal configuré échappe au
+   niveau 1 ; newsyslog ne s'exécute pas si le fichier de configuration a une
+   erreur de syntaxe ; la purge quotidienne, elle, ne dépend que de Bash.
+   Sur une machine dont le SSD est soudé et non extensible, la saturation du
+   disque est un incident sérieux : la redondance est justifiée.
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.logrotate</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/ai-manager.sh</string>
+        <string>--yes</string>
+        <string>--no-color</string>
+        <string>logs</string>
+        <string>purge</string>
+    </array>
+
+    <!-- Exécution quotidienne à 03h15, heure locale.
+         `StartCalendarInterval` est l'équivalent launchd de cron. Si la
+         machine est endormie à cette heure, launchd exécute la tâche au
+         réveil — contrairement à cron, qui la manquerait purement et
+         simplement. C'est un argument de plus pour launchd sur macOS. -->
+    <key>StartCalendarInterval</key>
+    <dict>
+        <key>Hour</key>
+        <integer>3</integer>
+        <key>Minute</key>
+        <integer>15</integer>
+    </dict>
+
+    <key>RunAtLoad</key>
+    <false/>
+
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/logrotate.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/manager/logrotate.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <!-- Tâche de maintenance : priorité minimale, aucune raison de gêner
+         l'utilisateur ou une inférence en cours. -->
+    <key>ProcessType</key>
+    <string>Background</string>
+    <key>Nice</key>
+    <integer>10</integer>
+    <key>LowPriorityIO</key>
+    <true/>
+
+</dict>
+</plist>

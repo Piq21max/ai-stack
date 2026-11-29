@@ -1,0 +1,32 @@
+{
+  "_commentaire": "MODÈLE DE TÂCHE D'AGENT. Copiez ce fichier en supprimant l'extension .template pour le déclencher : cp EXEMPLE-tache.json.template ma-tache.json — le dépôt d'un .json dans ce répertoire déclenche launchd (WatchPaths), qui exécute l'agent puis rend toute la mémoire.",
+
+  "name": "veille-hebdomadaire",
+  "_name": "Identifiant de la tâche. Sert à nommer les fichiers de sortie et le journal d'exécution.",
+
+  "goal": "Produire une synthèse claire et factuelle à partir des notes fournies",
+  "_goal": "OBLIGATOIRE. L'objectif général de l'agent, en une phrase. C'est ce qui définit sa mission.",
+
+  "backstory": "Analyste de veille. Style factuel, sans superlatif, en français. Signale explicitement ce qui est incertain plutôt que de combler les trous.",
+  "_backstory": "Persona et contraintes de style. Influence fortement le ton du résultat.",
+
+  "task": "Chercher dans le corpus documentaire ce qui concerne le sujet, croiser avec les notes de sandbox/in/, et rédiger une synthèse de 200 mots maximum.",
+  "_task": "OBLIGATOIRE. L'instruction concrète et vérifiable. Plus elle est précise, moins l'agent improvise.",
+
+  "expected_output": "Un texte de 200 mots maximum, structuré en trois paragraphes courts, sans titre.",
+  "_expected_output": "Le format attendu. CrewAI s'en sert pour évaluer si la tâche est terminée : sans lui, l'agent boucle plus longtemps.",
+
+  "model": "local-chat",
+  "_model": "Alias LiteLLM. La clé du profil « agent » ouvre les voies locales (local-fast, local-chat, local-code, plus embed/rerank/vision/stt/tts pour les outils) ET deux voies cloud, cloud-cheap et cloud-smart, chacune avec une enveloppe serrée. Épuiser cette enveloppe ne provoque pas d'erreur : la requête bascule sur l'équivalent local.",
+
+  "max_iterations": 5,
+  "_max_iterations": "Nombre maximal de cycles de raisonnement. Plafonné à 15 en dur par run_crew.py : un fichier de tâche ne peut que restreindre cette limite, jamais l'élargir.",
+
+  "capabilities": ["rag"],
+  "_capabilities": "⭐ CE QUI REND L'AGENT TRANSVERSE. Liste des capacités du bus câblées comme outils. Valeurs : rag (recherche documentaire), audio (transcrire un enregistrement du bac à sable), image (générer une illustration), fichiers (lire un fichier texte), web (métamoteur local). Défaut : [\"rag\"]. Le moindre privilège s'applique : n'accordez que ce dont la tâche a besoin — un agent de synthèse n'a aucune raison de pouvoir sortir sur le web.",
+
+  "inputs": {
+    "source_dir": "sandbox/in"
+  },
+  "_inputs": "Variables injectées dans le gabarit de la tâche. Les chemins doivent rester DANS le bac à sable : c'est le seul endroit où l'agent peut lire et écrire."
+}

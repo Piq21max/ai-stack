@@ -1,0 +1,101 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : LITELLM (passerelle unique)
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.litellm.plist
+  =============================================================================
+
+   PARTICULARITÉ : DÉPENDANCES DE DÉMARRAGE
+   ========================================
+   launchd ne sait PAS exprimer « démarre B après A » (il n'y a pas
+   d'équivalent au `After=` de systemd). Deux conséquences pratiques :
+
+     * LiteLLM peut être lancé avant qu'Ollama et PostgreSQL soient prêts.
+     * C'est le script start-litellm.sh qui porte la logique d'attente et de
+       vérification, et qui échoue proprement si une dépendance manque.
+
+   Combiné au `KeepAlive` conditionnel ci-dessous, cela produit le
+   comportement attendu : LiteLLM échoue, launchd le relance 30 s plus tard,
+   et au bout de quelques cycles les dépendances sont là. C'est la façon
+   idiomatique de gérer un ordre de démarrage sous launchd.
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <key>Label</key>
+    <string>com.aistack.litellm</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/scripts/start-litellm.sh</string>
+    </array>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- Relance sur échec uniquement (voir la note sur les dépendances). -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- 45 s : laisse le temps à Colima, PostgreSQL et Ollama de finir de
+         démarrer entre deux tentatives. -->
+    <key>ThrottleInterval</key>
+    <integer>45</integer>
+
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/litellm/launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/litellm/launchd.log</string>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <key>SoftResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>4096</integer>
+    </dict>
+
+</dict>
+</plist>

@@ -1,0 +1,191 @@
+;; ============================================================================
+;;  ai-stack — PROFIL DE CONFINEMENT SEATBELT POUR LES AGENTS AUTONOMES
+;;  Fichier : ~/ai-stack/conf/pf/agent-sandbox.sb
+;;
+;;  Usage :
+;;      sandbox-exec -f conf/pf/agent-sandbox.sb \
+;;                   -D AI_STACK_ROOT=/Users/<vous>/ai-stack \
+;;                   venvs/agents/bin/python agents/crewai/run_crew.py …
+;; ============================================================================
+;;
+;;  POURQUOI CE FICHIER EXISTE
+;;  --------------------------
+;;  Un agent autonome exécute du code décidé par un modèle de langage. Même
+;;  avec les meilleures intentions, il peut : écrire hors de son périmètre,
+;;  lire des fichiers personnels, exfiltrer des données. Une consigne dans un
+;;  prompt système n'est PAS une barrière de sécurité — c'est une suggestion.
+;;
+;;  Seatbelt (le mécanisme derrière `sandbox-exec`) impose le confinement au
+;;  niveau du NOYAU : le processus ne peut pas contourner la règle, quelle que
+;;  soit la logique qu'il exécute.
+;;
+;;  ⚠ AVERTISSEMENT SUR L'OUTIL
+;;  ---------------------------
+;;  `sandbox-exec` est marqué comme déprécié par Apple depuis plusieurs
+;;  versions de macOS et son interface n'est pas documentée publiquement. Il
+;;  reste néanmoins fonctionnel et largement utilisé (Chrome, Xcode et macOS
+;;  lui-même s'appuient sur Seatbelt). Traitez-le comme une DÉFENSE EN
+;;  PROFONDEUR supplémentaire, jamais comme votre unique protection.
+;;
+;;  Les autres couches de confinement de cette stack, indépendantes :
+;;    · clé virtuelle LiteLLM « agent » : accès cloud BORNÉ (1,5 $ par voie,
+;;      puis dégradation automatique vers le local), plafond total 3 $
+;;    · limite de mémoire résidente dans le plist launchd (4 Go)
+;;    · délai d'exécution maximal (AGENTS_TIMEOUT_SECONDS)
+;;    · réseau backend Docker en `internal: true` (aucune sortie possible)
+;;
+;;  PRINCIPE DE CE PROFIL : TOUT INTERDIRE, PUIS AUTORISER LE STRICT MINIMUM
+;; ============================================================================
+
+(version 1)
+
+;; Point de départ : refus par défaut. Toute opération non explicitement
+;; autorisée ci-dessous est bloquée par le noyau.
+(deny default)
+
+;; Journalise les refus dans la console système. Indispensable pour mettre au
+;; point un profil : sans cela, l'agent échoue sans qu'on sache sur quoi.
+;;   Consultation :  log stream --predicate 'sender == "Sandbox"'
+(debug deny)
+
+;; ---------------------------------------------------------------------------
+;;  PARAMÈTRE INJECTÉ
+;; ---------------------------------------------------------------------------
+;; `-D AI_STACK_ROOT=…` fournit la valeur à l'exécution : le profil reste
+;; portable d'une machine à l'autre, sans chemin en dur.
+(define (ai-stack-path suffix)
+  (string-append (param "AI_STACK_ROOT") suffix))
+
+;; ---------------------------------------------------------------------------
+;;  LECTURE — le nécessaire pour exécuter du Python
+;; ---------------------------------------------------------------------------
+;; Bibliothèques système, interpréteur, paquets du venv.
+(allow file-read*
+  (subpath "/usr/lib")
+  (subpath "/usr/share")
+  (subpath "/System/Library")
+  (subpath "/Library/Frameworks")
+  (subpath "/opt/homebrew")
+  (subpath "/private/var/db/timezone")
+  (literal "/dev/urandom")
+  (literal "/dev/random")
+  (literal "/dev/null"))
+
+;; Métadonnées de processus et paramètres système lus par Python au démarrage.
+(allow sysctl-read)
+(allow process-info-pidinfo)
+(allow process-info-setcontrol)
+
+;; ---------------------------------------------------------------------------
+;;  LECTURE — l'arborescence de la stack, en lecture seule
+;; ---------------------------------------------------------------------------
+;; L'agent peut lire son propre code et sa configuration, mais rien du reste
+;; du répertoire personnel : ni Documents, ni Bureau, ni trousseau, ni .ssh.
+(allow file-read*
+  (subpath (ai-stack-path "/venvs/agents"))
+  (subpath (ai-stack-path "/agents"))
+  (subpath (ai-stack-path "/sandbox"))
+  ;; .env contient la clé LiteLLM dont l'agent a besoin pour appeler la
+  ;; passerelle. C'est une concession assumée : sans elle, l'agent ne peut
+  ;; rien faire. La clé « agent » est justement la plus restreinte de toutes
+  ;; (enveloppe serrée + dégradation locale) précisément pour cette raison.
+  (literal (ai-stack-path "/.env")))
+
+;; ---------------------------------------------------------------------------
+;;  ÉCRITURE — UNIQUEMENT le bac à sable
+;; ---------------------------------------------------------------------------
+;; C'est la règle centrale de ce profil. L'agent ne peut écrire NULLE PART
+;; ailleurs : ni dans data/, ni dans conf/, ni dans le répertoire personnel.
+(allow file-write*
+  (subpath (ai-stack-path "/sandbox"))
+  (subpath (ai-stack-path "/agents/outbox"))
+  (subpath (ai-stack-path "/logs/agents")))
+
+;; Fichiers temporaires : Python en crée pour les imports et le cache.
+;; Les refuser casserait l'interpréteur lui-même.
+(allow file-write*
+  (subpath "/private/var/folders")
+  (subpath "/private/tmp"))
+(allow file-read* (subpath "/private/var/folders") (subpath "/private/tmp"))
+
+;; ---------------------------------------------------------------------------
+;;  RÉSEAU — la passerelle locale, et rien d'autre
+;; ---------------------------------------------------------------------------
+;; Seul le loopback est joignable. L'agent ne peut donc PAS :
+;;   · appeler une API externe directement (il doit passer par LiteLLM) ;
+;;   · exfiltrer des données vers Internet ;
+;;   · scanner le réseau local.
+;;
+;; Toute sortie vers Internet transite obligatoirement par LiteLLM, où elle
+;; est comptée, plafonnée et journalisée.
+(allow network-outbound
+  (remote ip "localhost:*"))
+
+;; Résolution DNS locale — nécessaire même pour joindre « localhost ».
+(allow network-outbound (literal "/private/var/run/mDNSResponder"))
+(allow file-read* (literal "/private/etc/hosts")
+                  (literal "/private/etc/resolv.conf"))
+
+;; ---------------------------------------------------------------------------
+;;  EXÉCUTION
+;; ---------------------------------------------------------------------------
+;; L'agent peut exécuter l'interpréteur de son venv et les binaires système
+;; standard, mais pas de code arbitraire téléchargé ailleurs.
+(allow process-exec
+  (subpath (ai-stack-path "/venvs/agents"))
+  (subpath "/usr/bin")
+  (subpath "/bin")
+  (subpath "/opt/homebrew/bin"))
+(allow process-fork)
+
+;; ---------------------------------------------------------------------------
+;;  EXPLICITEMENT REFUSÉ — pour mémoire et pour l'audit
+;; ---------------------------------------------------------------------------
+;;
+;;  ⚠⚠ DEUX RÈGLES ONT ÉTÉ RETIRÉES ICI, ET L'ERREUR MÉRITE D'ÊTRE RACONTÉE :
+;;      ELLES ANNULAIENT LA TOTALITÉ DU PROFIL.
+;;
+;;  Ce fichier contenait :
+;;      (deny file-read*  (subpath "/Users") (with no-log))
+;;      (deny file-write* (subpath "/Users") (with no-log))
+;;  commentées « redondantes avec (deny default) […] sauf ce qui est autorisé
+;;  plus haut ». Ce commentaire décrit l'inverse de la sémantique réelle.
+;;
+;;  EN SBPL, C'EST LA DERNIÈRE RÈGLE QUI CORRESPOND QUI L'EMPORTE — et non la
+;;  première. Ce fichier en dépend d'ailleurs entièrement : sans cela, le
+;;  « (deny default) » de la ligne 44 annulerait déjà tous les `allow` qui le
+;;  suivent, et rien ne fonctionnerait jamais.
+;;
+;;  Or AI_STACK_ROOT vaut ~/ai-stack, c'est-à-dire /Users/<vous>/ai-stack.
+;;  Ces deux denies, placés APRÈS les autorisations, correspondaient donc à
+;;  TOUT ce que le profil venait d'autoriser — le venv, le code de l'agent,
+;;  le .env, le bac à sable — et gagnaient. Un agent confiné ne pouvait pas
+;;  même lire son propre interpréteur.
+;;
+;;  Le pire était le silence : (with no-log) supprimait la trace, donc la
+;;  recette de mise au point donnée en bas de ce fichier ne montrait rien ;
+;;  et le test à blanc de run-agent.sh validait le profil avec
+;;  `/usr/bin/true`, qui ne lit rien sous /Users et réussissait donc toujours.
+;;  Le CLI annonçait « Confinement Seatbelt actif » avant de lancer un agent
+;;  incapable de démarrer.
+;;
+;;  LEÇON GÉNÉRALE : dans un profil à refus par défaut, une règle « pour
+;;  mémoire » n'est jamais neutre. Ce qui doit être refusé l'est déjà par
+;;  (deny default) ; ce qu'on réécrit après les autorisations les révoque.
+;;  On ne garde donc ci-dessous que les denies portant sur des chemins
+;;  HORS de l'arborescence autorisée, où l'ordre est sans conséquence.
+(deny mach-lookup (global-name "com.apple.securityd"))  ;; trousseau
+(deny file-read*  (subpath "/Library/Keychains"))
+;; Clés SSH : le motif vise ~/.ssh de N'IMPORTE QUEL utilisateur, et ne peut
+;; pas recouvrir l'arborescence de la stack (qui n'a pas de répertoire .ssh).
+(deny file-read*  (regex #"^/Users/[^/]+/\.ssh"))
+;; Trousseaux et jetons applicatifs du répertoire personnel, hors ai-stack.
+(deny file-read*  (regex #"^/Users/[^/]+/Library/(Keychains|Cookies)"))
+
+;; ============================================================================
+;;  MISE AU POINT
+;;  ------------
+;;  Si un agent échoue de façon inexpliquée, observez les refus en direct :
+;;      log stream --predicate 'sender == "Sandbox"' --info
+;;  puis ajoutez la permission MINIMALE qui débloque — jamais un `allow` large.
+;; ============================================================================

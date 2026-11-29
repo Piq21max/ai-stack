@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  =============================================================================
+   ai-stack — AGENT LAUNCHD : OLLAMA
+   Modèle : ~/ai-stack/conf/launchd/com.aistack.ollama.plist
+   Installé vers : ~/Library/LaunchAgents/com.aistack.ollama.plist
+  =============================================================================
+
+   POURQUOI UN LAUNCHAGENT ET NON UN LAUNCHDAEMON
+   ==============================================
+   LaunchAgent  → s'exécute dans la session de l'utilisateur, APRÈS son login,
+                  avec ses droits et l'accès à son trousseau et à son $HOME.
+   LaunchDaemon → s'exécute en root, dès le boot, AVANT tout login.
+
+   Ollama doit lire et écrire dans ~/ai-stack/data/ollama et n'a besoin
+   d'aucun privilège : c'est un LaunchAgent. Le seul LaunchDaemon de cette
+   stack est com.aistack.vram, qui appelle sysctl (opération privilégiée).
+
+   ⚠ SUBSTITUTION DE __AI_STACK_ROOT__
+   ===================================
+   launchd n'interprète NI les variables d'environnement NI le tilde dans les
+   chemins d'un plist. Le marqueur __AI_STACK_ROOT__ est remplacé par le
+   chemin absolu réel au moment de l'installation, par :
+       ai-manager.sh install-launchd
+
+   INSTALLATION / DÉSINSTALLATION MANUELLES
+   ========================================
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.aistack.ollama.plist
+       launchctl bootout   gui/$(id -u)/com.aistack.ollama
+       launchctl print     gui/$(id -u)/com.aistack.ollama     # état détaillé
+  =============================================================================
+-->
+<plist version="1.0">
+<dict>
+
+    <!-- Identifiant unique, en notation DNS inversée. C'est la clé utilisée
+         par launchctl pour désigner le service. -->
+    <key>Label</key>
+    <string>com.aistack.ollama</string>
+
+    <!-- Commande exécutée. On appelle NOTRE script plutôt que `ollama serve`
+         directement : le script charge .env, valide les pré-requis, crée les
+         répertoires et écrit le fichier PID. -->
+    <key>ProgramArguments</key>
+    <array>
+        <string>/bin/bash</string>
+        <string>__AI_STACK_ROOT__/scripts/start-ollama.sh</string>
+    </array>
+
+    <!-- Démarrage automatique à l'ouverture de session. -->
+    <key>RunAtLoad</key>
+    <true/>
+
+    <!-- KeepAlive conditionnel : relance UNIQUEMENT si le processus se
+         termine anormalement. `SuccessfulExit=false` signifie « relancer si
+         la sortie n'était PAS un succès ».
+         Sans cette nuance, un `ai-manager.sh stop ollama` volontaire serait
+         immédiatement annulé par launchd — comportement très déroutant. -->
+    <key>KeepAlive</key>
+    <dict>
+        <key>SuccessfulExit</key>
+        <false/>
+    </dict>
+
+    <!-- Délai minimal entre deux tentatives de relance. Sans throttling,
+         un binaire cassé provoquerait une boucle de redémarrage qui
+         saturerait le CPU et le journal. -->
+    <key>ThrottleInterval</key>
+    <integer>30</integer>
+
+    <!-- Répertoire de travail. launchd démarre les processus dans « / » ;
+         on impose la racine de la stack pour que tout chemin relatif
+         éventuel reste cohérent. -->
+    <key>WorkingDirectory</key>
+    <string>__AI_STACK_ROOT__</string>
+
+    <!-- Sorties standard et d'erreur du WRAPPER (le service lui-même écrit
+         déjà dans logs/ollama/ollama.log). Ce fichier ne reçoit donc que les
+         messages de démarrage et les erreurs de pré-requis — mais il est
+         néanmoins couvert par la rotation newsyslog. -->
+    <key>StandardOutPath</key>
+    <string>__AI_STACK_ROOT__/logs/ollama/launchd.log</string>
+    <key>StandardErrorPath</key>
+    <string>__AI_STACK_ROOT__/logs/ollama/launchd.log</string>
+
+    <!-- Environnement minimal. launchd ne lit NI ~/.zshrc NI ~/.bash_profile :
+         sans PATH explicite, le script ne trouverait ni `ollama` ni `brew`.
+         /opt/homebrew/bin est le préfixe Homebrew sur Apple Silicon
+         (/usr/local/bin l'était sur Intel — on garde les deux). -->
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>PATH</key>
+        <string>/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+        <key>AI_STACK_ROOT</key>
+        <string>__AI_STACK_ROOT__</string>
+        <!-- Désactive les couleurs ANSI : le fichier de log doit rester
+             lisible dans un éditeur de texte. -->
+        <key>AI_STACK_NO_COLOR</key>
+        <string>1</string>
+        <!--
+          ⚠ CETTE LIGNE EST FONCTIONNELLE, PAS COSMÉTIQUE.
+
+          `ais_confirm` (bin/lib/common.sh) REFUSE en environnement non
+          interactif — c'est le choix sûr : une tâche planifiée ne doit pas
+          détruire sans autorisation explicite. Mais launchd n'a par
+          construction aucun terminal : sans AI_STACK_ASSUME_YES, toute
+          commande demandant confirmation s'arrête « poliment » sans rien
+          faire, ET SORT EN CODE 0. launchd enregistre donc un succès.
+
+          Le cas est concret : `logs purge` est le troisième et dernier filet
+          contre la saturation du disque. Le jour où l'on y ajoute une
+          confirmation — réflexe naturel sur une commande qui supprime — la
+          purge nocturne cesse de fonctionner en silence, et personne ne
+          l'apprend avant que le SSD soit plein.
+
+          Cette autorisation est explicite et tracée ici, ce qui est
+          précisément la façon dont elle doit être donnée : dans le fichier
+          qui définit la tâche, à côté de la commande qu'elle exécute.
+        -->
+        <key>AI_STACK_ASSUME_YES</key>
+        <string>1</string>
+    </dict>
+
+    <!-- Classe de qualité de service. `Utility` indique à macOS que ce
+         processus est un service utilitaire de longue durée : il ne sera pas
+         bridé comme une tâche d'arrière-plan opportuniste (`Background`).
+         `Interactive` est retenu parce qu'une inférence sert une requête
+         qu'un humain attend : la brider serait contre-productif. -->
+    <key>ProcessType</key>
+    <string>Interactive</string>
+
+    <!-- Limites de descripteurs de fichiers. Ollama sert plusieurs requêtes
+         concurrentes et ouvre de nombreux fichiers de poids en mmap : la
+         limite par défaut (256) est trop basse. -->
+    <key>SoftResourceLimits</key>
+    <dict>
+        <key>NumberOfFiles</key>
+        <integer>8192</integer>
+    </dict>
+
+</dict>
+</plist>

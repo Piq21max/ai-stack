@@ -1,0 +1,7 @@
+# ai-bus — dépendances. Épinglées par version mineure : le bus doit être
+# reproductible, mais reste ouvert aux correctifs de sécurité.
+fastapi~=0.115
+uvicorn[standard]~=0.34
+httpx~=0.28
+pydantic~=2.10
+python-multipart~=0.0.20
