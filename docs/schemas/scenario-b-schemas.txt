@@ -1,0 +1,167 @@
+SCÉNARIO B — LibreChat : les quatre schémas qui changent
+══════════════════════════════════════════════════════════════════════════════════════
+
+Les schémas §1.4, §3.2, §4.7 et §5.5 d'ARCHITECTURE.md nomment Open WebUI.
+Voici leur forme en scénario B. Tout ce qui ne figure pas ici est IDENTIQUE
+dans les deux scénarios, par construction : LiteLLM, les 19 alias, les 5 clés
+virtuelles, les enveloppes, le bus et ses 9 capacités, Qdrant, AnythingLLM,
+les agents, n8n, les moteurs natifs, le garde-fou de contexte et la posture
+réseau. C'est le sens même de la variante : une variable, pas un fork.
+
+
+B-1 · §1.4 — COUCHE 3, INTERFACES ET ORCHESTRATEURS
+──────────────────────────────────────────────────────────────────────────────────────
+
+Seule la couche 3 diffère. Les couches 4 (clients), 2 (LiteLLM) et 1 (moteurs
+et bases) sont inchangées — les reproduire ici créerait deux copies qui
+finiraient par diverger.
+
+╔══════════════════════════════════════════════════════════════════════════════════════╗
+║                          COUCHE 3 · SCÉNARIO B — LibreChat                           ║
+║                           conteneurs · réseau aistack-net                            ║
+╚══════════════════════════════════════════════════════════════════════════════════════╝
+
+  ┌─────────────────────┐    ┌────────────────┐    ┌──────────────┐
+  │  L i b r e C h a t  │    │ AnythingLLM    │    │     n8n      │
+  │       :3080         │    │    :3001       │    │    :5678     │
+  │                     │    │                │    │              │
+  │ chat humain         │    │ ┌────────────┐ │    │ à la demande │
+  │ comptes · rôles     │    │ │ Collector  │ │    │ workflows    │
+  │ agents natifs       │    │ │   :8888    │ │    │ webhooks     │
+  │ ramifications       │    │ │  INTERNE   │ │    └──────────────┘
+  └─────────────────────┘    │ └────────────┘ │
+                             └────────────────┘
+             │                        │                    │
+             │ MCP                    │ OpenAPI            │ OpenAPI
+             ▼                        │                    │
+
+            ┌────────────────────────────────────────────────────────┐
+            │ a i - b u s - m c p                                    │
+            │                                                        │
+            │ ⚠ NON PUBLIÉ sur l'hôte : LibreChat ne connaît jamais  │
+            │   la clé du bus                                        │
+            │ ZÉRO route métier — les outils sont DÉRIVÉS du schéma  │
+            │   que le bus publie déjà (FastMCP.from_openapi)        │
+            │ ⇒ ajouter une route au bus la rend disponible dans LES │
+            │   DEUX scénarios, sans toucher à la façade             │
+            └────────────────────────────────────────────────────────┘
+             │ OpenAPI                │                    │
+             └─────────────────────────────────────────────┘
+                                    ▼
+
+        ┌────────────────────────────────────────────────────────┐
+        │ a i - b u s   : 9 1 0 0                                │
+        │ 9 capacités : RAG, image, audio, fichiers, web         │
+        │                                                        │
+        │ ⚠ Les trois clients frappent LA MÊME implémentation.   │
+        │   La façade ne réécrit rien : elle traduit.            │
+        └────────────────────────────────────────────────────────┘
+
+        │ /web/search                     │ jetons
+        ▼                                 ▼
+   SearXNG :8181                    LiteLLM :4000   ← inchangé, ainsi que
+   appelé PAR le bus,                                 tout ce qui suit
+   ce n'est pas un client
+
+  Et deux services que le scénario A n'a pas :
+
+  ┌────────────────────────┐   ┌───────────────────────────┐
+  │     M o n g o D B      │   │   M e i l i s e a r c h   │
+  │ base de LibreChat      │   │ recherche de convers.     │
+  │                        │   │                           │
+  │ réseau DÉDIÉ           │   │ OPTIONNEL — éteint par    │
+  │ non publié sur l'hôte  │   │ défaut                    │
+  │                        │   │                           │
+  │ ⚠ MONGO_CACHE_GB=0.25  │   │ +120 Mo s'il est activé   │
+  │   sans cette borne,    │   │ index dérivé de MongoDB : │
+  │   MongoDB prend ~3 Go  │   │ hors sauvegarde, il se    │
+  │   au lieu de 350 Mo    │   │ réindexe                  │
+  └────────────────────────┘   └───────────────────────────┘
+
+  ⚠ Ce que LibreChat ne fait PAS : aucun endpoint autre que LiteLLM, et
+    RAG_API_URL reste VIDE (ADR-006). Le pipeline RAG natif de LibreChat
+    n'est pas déployé — il donnerait à la stack deux corpus documentaires
+    sans recouvrement. C'est le pendant exact d'ENABLE_OLLAMA_API=false
+    côté A : aucune voie parallèle, ni vers un moteur ni vers un index.
+
+
+B-2 · §3.2 — LE BUS DE CAPACITÉS
+──────────────────────────────────────────────────────────────────────────────────────
+
+Le raisonnement est identique ; seul le dernier saut change pour LibreChat.
+
+   AVANT — N clients × M capacités       APRÈS — N clients → 1 bus
+
+   LibreChat ───┐  ┌── transcription     LibreChat ▶ ai-bus-mcp ──┐
+   AnythingLLM ─┼──┼── recherche doc.    AnythingLLM ─────────────┤
+   n8n ─────────┼──┼── image             n8n ─────────────────────┼──▶ ai-bus
+   CrewAI ──────┘  └── fichiers          CrewAI ──────────────────┘    9 capacités
+
+   chaque lien = une intégration         un seul client passe par la façade ;
+   à écrire, tester et maintenir         la capacité est écrite UNE fois pour tous
+
+  ⚠ La façade n'est PAS une seconde implémentation. Réécrire les neuf
+    capacités en MCP produirait deux comportements divergents selon
+    l'interface — précisément le cloisonnement que le principe n°6 interdit.
+
+
+B-3 · §4.7 — LE GARDE-FOU DE CONTEXTE
+──────────────────────────────────────────────────────────────────────────────────────
+
+Ce schéma-là ne se traduit pas : il se RACCOURCIT, et c'est instructif.
+
+   SCÉNARIO A                            SCÉNARIO B
+
+   AVANT  Open WebUI ─ filtre ─ LiteLLM  AVANT  — sans objet —
+          AnythingLLM ──────── LiteLLM          Pipelines était un composant
+          n8n ──────────────── LiteLLM          d'Open WebUI. En scénario B il
+          CrewAI ───────────── LiteLLM          n'a jamais existé : il n'y avait
+          ai-bus ───────────── LiteLLM          AUCUN garde-fou, nulle part.
+          1 client protégé sur 5
+
+   APRÈS  Open WebUI ──┐                 APRÈS  LibreChat ───┐
+          AnythingLLM ─┤                        AnythingLLM ─┤
+          n8n ─────────┼ LiteLLM · guard        n8n ─────────┼ LiteLLM · guard
+          CrewAI ──────┤                        CrewAI ──────┤
+          ai-bus ──────┘                        ai-bus ──────┘
+          5 clients sur 5                       5 clients sur 5
+
+  ⇒ L'argument qui a fait déplacer le garde-fou dans la passerelle vaut
+    DOUBLE ici : posé dans l'interface, il aurait été à refaire à chaque
+    changement d'interface. Dans LiteLLM, la bascule A↔B ne le touche pas.
+
+
+B-4 · §5.5 — ISOLATION RÉSEAU DES CONTENEURS
+──────────────────────────────────────────────────────────────────────────────────────
+
+Trois réseaux au lieu de deux. Le point qui compte ne bouge pas : `backend`
+garde EXACTEMENT deux ponts.
+
+┌──────────────────────── aistack-net · frontend ─────────────────────────┐
+│  172.31.240.0/24 · bridge · accès à l'hôte et à Internet                │
+│                                                                         │
+│   librechat   ai-bus-mcp   anythingllm ‖   ai-bus ‖   n8n   searxng      │
+└───────┬──────────────────────────┬──────────────┬───────────────────────┘
+        │ réseau dédié             │ ‖            │ ${CONTAINER_HOST_GATEWAY}
+        │                          │              ▼
+        │                          │        LiteLLM sur l'hôte (127.0.0.1:4000)
+        ▼                          ▼
+┌───────────────────────────┐  ┌──────────────────────────────────────────┐
+│  réseau DÉDIÉ LibreChat   │  │  aistack-backend · 172.31.241.0/24       │
+│                           │  │  ⚠ internal: true                        │
+│  mongodb                  │  │                                          │
+│  meilisearch (optionnel)  │  │  qdrant      postgres      redis         │
+│  non publiés sur l'hôte   │  │                                          │
+│                           │  │  ⛔ AUCUNE ROUTE VERS L'EXTÉRIEUR —       │
+│  ⚠ séparé du frontend À   │  │     garantie du noyau Linux, pas une     │
+│    DESSEIN : la base de   │  │     règle de pare-feu qu'on peut         │
+│    l'interface n'a aucune │  │     oublier d'appliquer                  │
+│    raison d'être jointe   │  │                                          │
+│    par n8n, SearXNG ni    │  │  ‖ = les DEUX SEULS ponts :              │
+│    par un agent.          │  │      anythingllm et ai-bus               │
+└───────────────────────────┘  └──────────────────────────────────────────┘
+
+  Le compte ne change pas : DEUX ponts sur `backend`. ai-bus-mcp n'en est
+  PAS un troisième — il ne parle qu'au bus, sur le frontend. Toute demande
+  d'ajouter un pont doit être refusée par défaut : chaque pont est une
+  brèche potentielle dans l'isolation de Qdrant.

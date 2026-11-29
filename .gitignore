@@ -1,0 +1,38 @@
+# ─── Secrets — RIEN de tout cela ne doit partir sur GitHub ────────────────
+# .env porte les 21 secrets générés, les clés cloud et les budgets.
+# Seul .env.example, sans aucune valeur réelle, est versionné.
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# ─── Données et volumes (bind mounts) ─────────────────────────────────────
+# Les poids de modèles représentent 100 à 400 Go et se retéléchargent.
+data/
+!data/**/.gitkeep
+!data/comfyui/workflows/README.md
+
+# ─── Environnements Python — 5 venvs, reconstruits par 20-setup-python-venvs.sh
+venvs/
+__pycache__/
+*.py[cod]
+.Python
+
+# ─── Journaux, état volatil, sauvegardes ──────────────────────────────────
+logs/
+!logs/**/.gitkeep
+runtime/
+backups/
+sandbox/
+!sandbox/**/.gitkeep
+
+# ─── Sorties d'agents ─────────────────────────────────────────────────────
+agents/outbox/*
+!agents/outbox/.gitkeep
+agents/inbox/*
+!agents/inbox/.gitkeep
+!agents/inbox/EXEMPLE-tache.json.template
+
+# ─── macOS ────────────────────────────────────────────────────────────────
+.DS_Store
