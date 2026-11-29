@@ -8,10 +8,10 @@ Il ne manque que le dépôt distant — que je ne peux pas créer d'ici (voir pl
 En ligne de commande, si vous avez `gh` :
 
 ```bash
-gh repo create ai-stack-m4pro --private --description "Stack IA locale sur Mac Mini M4 Pro — architecture de référence, Zero-Trust, 100 % open source"
+gh repo create ai-stack --private --description "Stack IA locale sur Mac Mini M4 Pro — architecture de référence, Zero-Trust, 100 % open source"
 ```
 
-Ou sur github.com → **New repository** → nom `ai-stack-m4pro`, **Private**,
+Ou sur github.com → **New repository** → nom `ai-stack`, **Private**,
 et surtout **sans** README, **sans** .gitignore et **sans** licence :
 ils sont déjà ici, et les ajouter créerait un conflit au premier push.
 
@@ -19,11 +19,11 @@ ils sont déjà ici, et les ajouter créerait un conflit au premier push.
 
 ```bash
 cd <ce dossier>
-git remote add origin git@github.com:<votre-compte>/ai-stack-m4pro.git
+git remote add origin git@github.com:<votre-compte>/ai-stack.git
 git push -u origin main
 ```
 
-(En HTTPS : `https://github.com/<votre-compte>/ai-stack-m4pro.git`.)
+(En HTTPS : `https://github.com/<votre-compte>/ai-stack.git`.)
 
 ## 3. Vérifier que rien de sensible n'est parti
 
