@@ -46,18 +46,17 @@ connecteur Git n'est installé sur le compte. Créer un dépôt à votre nom
 supposerait des identifiants que je n'ai pas — et que vous ne devriez pas me
 coller ici.
 
-## Ce qui manque encore dans ce dépôt
+## Ce que contient ce dépôt
 
-Les **85 fichiers de la stack** — `ai-manager.sh`, `compose/`, `conf/`,
-`scripts/`, `services/`, `.env.example` — et la documentation complète
-(`docs/ARCHITECTURE.md`, les six ADR). Ils n'existent que dans
-`ai-stack-livraison-v1.7.0.zip`, que vous avez téléchargé : le conteneur de
-session où ils vivaient a été recyclé.
+La stack **complète** — 104 fichiers suivis : `ai-manager.sh`, `compose/`,
+`conf/`, `scripts/`, `services/`, `agents/`, `.env.example`, la documentation
+(`docs/ARCHITECTURE.md` et les six ADR) et les livrables générés
+(`livraison/`).
 
-Deux façons de compléter :
+Reconstitué depuis `ai-stack-livraison-v1.7.0.zip`, empreintes SHA-256
+vérifiées avant extraction. Les deux suites passent depuis le dépôt :
+`doctor config` (33 contrôles, 88 assertions vertes) et `doctor guard` (22/22).
 
-- **vous-même** : dézippez l'archive, copiez `ai-stack/*` ici (sauf le
-  `.gitignore` et le `README.md` du dossier, déjà présents), `git add -A`,
-  commit, push ;
-- **moi** : réattachez l'archive à la conversation et je reconstitue le dépôt
-  complet, vérifié, en un commit propre.
+Rien de sensible n'est suivi : ni `.env`, ni `secrets/`, ni `data/`, ni
+`venvs/`. Repassez quand même le contrôle du point 3 avant le premier push —
+un secret parti sur GitHub reste dans l'historique après suppression.
