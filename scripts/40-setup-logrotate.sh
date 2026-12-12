@@ -131,7 +131,7 @@ ais_header "Simulation (aucune modification)"
 sim_out="$(newsyslog -n -v -f "${TMP}" 2>&1)" || true
 printf '%s\n' "${sim_out}" | head -n 40
 
-if printf '%s\n' "${sim_out}" | grep -qiE 'error|cannot|bad line|malformed|unknown'; then
+if grep -qiE 'error|cannot|bad line|malformed|unknown' <<< "${sim_out}"; then  # pas de tuyau (SC2337)
   ais_die 65 "La simulation newsyslog signale une ou plusieurs ERREURS (ci-dessus).
        Installer ce fichier dans /etc/newsyslog.d/ ferait ignorer les règles
        fautives EN SILENCE : les journaux concernés ne tourneraient jamais, et
@@ -142,7 +142,7 @@ fi
 #  newsyslog -v nomme chaque fichier qu'il examine. Si aucun des nôtres n'y
 #  figure, c'est que le gabarit n'a produit aucune règle exploitable — une
 #  substitution ratée, un chemin faux — et l'installation serait un no-op.
-if ! printf '%s\n' "${sim_out}" | grep -qF "${AI_STACK_LOGS}"; then
+if ! grep -qF "${AI_STACK_LOGS}" <<< "${sim_out}"; then
   ais_die 65 "La simulation ne mentionne AUCUN fichier sous ${AI_STACK_LOGS}.
        Le fichier généré ne contient donc pas de règle applicable : les
        marqueurs __AI_STACK_ROOT__ ou __USER__ n'ont probablement pas été

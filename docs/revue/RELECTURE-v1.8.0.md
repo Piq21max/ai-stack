@@ -23,7 +23,7 @@ documentation, les ADR, les générateurs de `livraison/`, la CI.
 
 ## Défauts trouvés
 
-Les défauts 27 à 29 ont été trouvés **après** la première publication de la
+Les défauts 27 à 30 ont été trouvés **après** la première publication de la
 v1.8, par l'intégration continue qu'elle introduisait — sur un vrai macOS et
 contre les vrais registres. C'est exactement ce que l'ADR-008 en attendait.
 
@@ -61,6 +61,7 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
 | 27 | 🔴 | `scripts/40-setup-logrotate.sh`, `ai-manager.sh` | `python3` + `import yaml` : échoue sur un vrai Mac (ni Apple ni Homebrew n'ont PyYAML) ; présent depuis la 1.7 | non | CI macOS ; S1 vérifie que le YAML a été lu |
 | 28 | 🔴 | `.env.example` | image LibreChat dans l'ancien espace `danny-avila`, où la v0.8.9 n'existe pas | non | job `images` de la CI |
 | 29 | 🟠 | `scripts/10-install-brew-packages.sh` | shellcheck non installé, alors que `doctor config` l'exige : jamais vert sur un Mac neuf | non | CI macOS (S3) ; vérification de l'étape 1 |
+| 30 | 🟠 | `ai-manager.sh`, `backup.sh`, `30-`/`40-setup-*.sh`, `verify-scenario-b.sh` | `cmd \| grep -q` sous `pipefail` : condition aléatoirement fausse (SIGPIPE) — dont un dump de base sauté par la sauvegarde | oui | contrôle 16 avec le shellcheck de Homebrew (SC2337) |
 
 ## Ce qui n'a pas pu être vérifié ici
 
@@ -80,6 +81,10 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
   Report* de l'instance fait foi (`docs/MIGRATION-v1.8.md`, étape 4).
 - **Épinglage des images par empreinte** (`@sha256:`) : exige les registres,
   reporté (ADR-007, action 4).
+- **Deux tentatives de connexion à huggingface.co**, intermittentes, pendant
+  certaines exécutions complètes de la suite de tests, malgré
+  `HF_HUB_OFFLINE=1`. Aucune famille isolée ne les reproduit ; aucun test
+  n'en dépend (la suite passe sans y accéder). Origine non attribuée.
 
 ## Bilan
 

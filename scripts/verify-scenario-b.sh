@@ -109,7 +109,7 @@ fi
 #  qu'une façade absente. LibreChat s'y connecte, n'affiche rien, et
 #  l'utilisateur ne sait pas lequel des deux services interroger.
 ais_header "3. Outils dérivés du schéma du bus"
-if ! docker ps --format '{{.Names}}' | grep -qx "${AI_STACK_PROJECT}-ai-bus"; then
+if ! grep -qx "${AI_STACK_PROJECT}-ai-bus" < <(docker ps --format '{{.Names}}'); then  # pas de tuyau (SC2337)
   ais_warn "Le bus n'est pas démarré — la façade ne peut pas dériver ses outils.
        → ai-manager.sh start ai-bus   puis relancer ce script."
 else
@@ -143,7 +143,7 @@ ais_header "4. Outils requis par les healthchecks"
 verif_outil() {
   local svc="$1" outil="$2"
   local cname="${AI_STACK_PROJECT}-${svc}"
-  if ! docker ps --format '{{.Names}}' | grep -qx "${cname}"; then
+  if ! grep -qx "${cname}" < <(docker ps --format '{{.Names}}'); then
     ais_row "${svc}" "arrêté" "${C_DIM}" "non vérifié"
     return 0
   fi
@@ -192,7 +192,7 @@ verif_outil meilisearch curl
 #    regarde. On écrit donc le dump dans un fichier et on lit sa taille — la
 #    même mécanique que backup.sh, qui est ce que ce contrôle doit éprouver.
 ais_header "5. Sauvegarde de MongoDB"
-if docker ps --format '{{.Names}}' | grep -qx "${AI_STACK_PROJECT}-mongodb"; then
+if grep -qx "${AI_STACK_PROJECT}-mongodb" < <(docker ps --format '{{.Names}}'); then
   dump_tmp="$(mktemp -t ais-mongodump.XXXXXX)"
   #  Le fichier temporaire contient une copie de la base : droits restreints,
   #  et suppression garantie même si le script s'interrompt.

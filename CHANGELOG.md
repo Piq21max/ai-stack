@@ -67,6 +67,14 @@ Procédure pour une installation existante : [`docs/MIGRATION-v1.8.md`](docs/MIG
 - **`doctor config` ne pouvait jamais passer sur un Mac neuf** : son contrôle
   16 exige shellcheck (et échoue volontairement sans lui), mais l'installation
   ne l'installait pas. Ajouté aux paquets de l'étape 1.
+- **Conditions aléatoirement fausses sous `pipefail`** (15 endroits) :
+  `commande | grep -q motif` peut échouer alors que le motif est trouvé —
+  grep s'arrête au premier résultat, la commande reçoit SIGPIPE (141) et le
+  tuyau entier est déclaré en échec. Effets possibles : un conteneur actif
+  affiché arrêté, et surtout `backup.sh` sautant le dump PostgreSQL ou
+  MongoDB sans le dire. Remplacé par `grep … <<< "$var"` et
+  `grep … < <(commande)`. Signalé (SC2337) par le shellcheck de Homebrew,
+  plus récent, sur la CI macOS.
 - **Scénario B sans image** : LibreChat a changé d'espace (`danny-avila` →
   `librechat-ai`) ; `ghcr.io/danny-avila/librechat:v0.8.9` n'existe pas.
   Image corrigée en `ghcr.io/librechat-ai/librechat:v0.8.9`. Révélé par le

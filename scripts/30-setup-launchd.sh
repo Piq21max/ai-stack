@@ -239,7 +239,7 @@ fi
 #  choix explicite de l'administrateur et ne sont pas exigés ici.
 for attendu in com.aistack.ollama com.aistack.litellm com.aistack.agent-watch \
                com.aistack.logrotate com.aistack.budget; do
-  if ! printf '%s\n' "${charges}" | grep -q "${attendu}"; then
+  if ! grep -q "${attendu}" <<< "${charges}"; then  # pas de tuyau sous pipefail (SC2337)
     ais_error "Absent de launchctl : ${attendu}"
     launchd_failures=$(( launchd_failures + 1 ))
   fi

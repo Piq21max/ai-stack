@@ -87,7 +87,7 @@ mkdir -p "${DEST}"
 # -----------------------------------------------------------------------------
 ais_header "Sauvegarde de la base LiteLLM"
 if ais_docker_up 2>/dev/null && \
-   docker ps --format '{{.Names}}' | grep -q "^${AI_STACK_PROJECT}-postgres$"; then
+   grep -q "^${AI_STACK_PROJECT}-postgres$" < <(docker ps --format '{{.Names}}'); then  # pas de tuyau : SC2337
   # `pg_dump` depuis l'intérieur du conteneur : garantit la cohérence
   # transactionnelle, contrairement à une copie de fichiers à chaud.
   #  ⚠ UN DUMP RATÉ DOIT DISPARAÎTRE, PAS RESTER DANS L'ARCHIVE.
@@ -109,7 +109,7 @@ if ais_docker_up 2>/dev/null && \
     #  Un pg_dump réussi se termine toujours par sa ligne de garde. L'absence
     #  de cette ligne signale une troncature — disque plein, conteneur tué en
     #  cours de route — que le code de retour ne rapporte pas toujours.
-    if [ -s "${dump_file}" ] && tail -n 5 "${dump_file}" | grep -q 'PostgreSQL database dump complete'; then
+    if [ -s "${dump_file}" ] && grep -q 'PostgreSQL database dump complete' < <(tail -n 5 "${dump_file}"); then
       ais_ok "Dump SQL : $(du -h "${dump_file}" | cut -f1) (marqueur de fin présent)"
       rm -f "${DEST}/pg_dump.err"
     else
@@ -154,7 +154,7 @@ fi
 if ais_ui_is_b; then
   ais_header "Sauvegarde de la base LibreChat (MongoDB)"
   if ais_docker_up 2>/dev/null && \
-     docker ps --format '{{.Names}}' | grep -q "^${AI_STACK_PROJECT}-mongodb$"; then
+     grep -q "^${AI_STACK_PROJECT}-mongodb$" < <(docker ps --format '{{.Names}}'); then
     mkdir -p "${DEST}/mongodump"
     if docker exec "${AI_STACK_PROJECT}-mongodb" \
          mongodump --username "${MONGO_USER}" --password "${MONGO_PASSWORD}" \

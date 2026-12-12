@@ -706,8 +706,12 @@ ais_status_line() {
       ;;
 
     container)
-      if ais_docker_up && docker ps --format '{{.Names}}' 2>/dev/null \
-           | grep -q "^${AI_STACK_PROJECT}-${name}$"; then
+      #  `grep … < <(cmd)` et non `cmd | grep -q` : sous pipefail, grep -q
+      #  s'arrête à la première ligne trouvée, la commande en amont reçoit
+      #  SIGPIPE (141) et le tuyau entier « échoue » alors que le motif EST
+      #  présent (SC2337). Un conteneur actif s'afficherait arrêté, au hasard.
+      if ais_docker_up && grep -q "^${AI_STACK_PROJECT}-${name}$" \
+           < <(docker ps --format '{{.Names}}' 2>/dev/null); then
         state="ACTIF"; color="${C_GREEN}"
         # État de santé issu du healthcheck déclaré dans compose.yml.
         local health
@@ -2327,7 +2331,7 @@ cmd_prune() {
     menacees="$(docker image ls --format '{{.Repository}}:{{.Tag}}|{{.Size}}' 2>/dev/null \
                 | grep -v '^<none>' \
                 | while IFS='|' read -r img size; do
-                    printf '%s\n' "${running_images}" | grep -qxF "${img}" \
+                    grep -qxF "${img}" <<< "${running_images}" \
                       || printf '       · %-46s %s\n' "${img}" "${size}"
                   done || true)"
 
@@ -2341,7 +2345,7 @@ cmd_prune() {
     if [ -n "${menacees}" ]; then
       printf '\n%s  IMAGES QUI SERONT SUPPRIMÉES%s\n' "${C_BOLD}" "${C_RESET}"
       printf '%s\n' "${menacees}"
-      if printf '%s\n' "${menacees}" | grep -q "${AI_STACK_PROJECT}/ai-bus"; then
+      if grep -q "${AI_STACK_PROJECT}/ai-bus" <<< "${menacees}"; then
         ais_warn "L'image ai-bus est CONSTRUITE localement : elle ne se
        retélécharge pas. Compose la reconstruira au prochain démarrage, ce qui
        exige du réseau et quelques minutes. Pour l'éviter, démarrez le bus
@@ -3873,8 +3877,8 @@ cmd_doctor() {
     #     service fait journaliser une erreur de connexion à CHAQUE message,
     #     ce qui noie les vraies erreurs.
     local meili_up=0
-    ais_docker_up && docker ps --format '{{.Names}}' 2>/dev/null \
-      | grep -qx "${AI_STACK_PROJECT}-meilisearch" && meili_up=1
+    ais_docker_up && grep -qx "${AI_STACK_PROJECT}-meilisearch" \
+      < <(docker ps --format '{{.Names}}' 2>/dev/null) && meili_up=1
     if [ "${LIBRECHAT_SEARCH:-false}" = "true" ] && [ "${meili_up}" -eq 0 ]; then
       ais_error "LIBRECHAT_SEARCH=true mais Meilisearch ne tourne pas.
        LibreChat journalisera une erreur de connexion à chaque message.
@@ -3909,8 +3913,8 @@ cmd_doctor() {
     #     Une façade qui démarre sans outil est le pire cas : LibreChat s'y
     #     connecte, n'affiche rien, et l'utilisateur ne sait pas lequel des
     #     deux services interroger.
-    if ais_docker_up && docker ps --format '{{.Names}}' 2>/dev/null \
-         | grep -qx "${AI_STACK_PROJECT}-ai-bus-mcp"; then
+    if ais_docker_up && grep -qx "${AI_STACK_PROJECT}-ai-bus-mcp" \
+         < <(docker ps --format '{{.Names}}' 2>/dev/null); then
       local outils
       outils="$(docker logs "${AI_STACK_PROJECT}-ai-bus-mcp" 2>&1 \
                 | grep -o 'Schéma du bus lu : [0-9]* routes' | tail -n1 || true)"
@@ -3993,7 +3997,7 @@ cmd_doctor() {
       local svc cname mnt probe rc_w checked=0
       for svc in postgres qdrant valkey n8n open-webui anythingllm; do
         cname="${AI_STACK_PROJECT}-${svc}"
-        docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "${cname}" || {
+        grep -qx "${cname}" < <(docker ps --format '{{.Names}}' 2>/dev/null) || {
           ais_row "${svc}" "arrêté" "${C_DIM}" "non vérifié"
           continue
         }
@@ -4517,7 +4521,7 @@ REMEDE
       local a
       for a in cloud-smart cloud-cheap cloud-longctx cloud-vision \
                cloud-turbo cloud-open cloud-lab cloud-enterprise; do
-        if ! printf '%s\n' "${declared}" | grep -qx "${a}"; then
+        if ! grep -qx "${a}" <<< "${declared}"; then
           ais_row "${a}" "NON DÉCLARÉ" "${C_RED}" "absent de config.yaml"
           failures=$(( failures + 1 ))
         fi
