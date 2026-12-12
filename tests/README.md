@@ -59,8 +59,17 @@ installation sans `--require-hashes`, `docker compose version` reproduit le
 piège du greffon Homebrew non déclaré, `launchctl` garde un état, `sudo`
 reloge `/etc` et `/Library` dans le bac à sable. Tout appel est journalisé.
 
+Les venvs créés par la doublure de `uv` répondent eux-mêmes aux sondes de
+l'installation (version, `torch`, architecture) et **délèguent tout le reste à
+un vrai interpréteur**, `SIM_VENV_PYTHON` — par défaut le venv de test, qui a
+comme le vrai venv `litellm` PyYAML à la version du verrou. Jusqu'à la v1.8
+ils répondaient « 0 » à tout : une analyse YAML qui n'avait jamais eu lieu
+passait pour réussie, et l'absence de PyYAML sur macOS est restée invisible.
+
 ```bash
 SIM_GARDER=1 tests/install/simulate-install.sh   # conserve le bac à sable pour l'examiner
+# Reproduire un Mac sous Linux : un python3 SANS PyYAML en tête du PATH
+python3 -m venv /tmp/sans-yaml && PATH=/tmp/sans-yaml/bin:$PATH tests/run.sh installation
 ```
 
 `install/fake_litellm.py` imite les trois routes de gestion des clés

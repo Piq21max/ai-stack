@@ -181,6 +181,11 @@ case "\$*" in
   *torch.__version__*) echo "2.15.0" ;;
   *platform.machine*) echo arm64 ;;
   --version) echo "Python ${py:-3.12}.12" ;;
+  # Tout le reste — un script sur l'entrée standard, \`import yaml\`… — part à
+  # un VRAI interpréteur. Répondre « 0 » à tout faisait passer pour réussie
+  # une analyse YAML qui n'avait jamais eu lieu. SIM_VENV_PYTHON doit, comme
+  # le vrai venv litellm, avoir PyYAML (tests/run.sh lui donne le venv de test).
+  *) exec "\${SIM_VENV_PYTHON:-python3}" "\$@" ;;
 esac
 exit 0
 PY

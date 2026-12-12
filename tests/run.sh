@@ -38,6 +38,10 @@ set -uo pipefail
 ICI="$(cd -P "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 RACINE="$(cd -P "${ICI}/.." && pwd)"
 VENV="${AI_STACK_TESTS_VENV:-${RACINE}/venvs/tests}"
+#  Aucun test ne doit télécharger de poids ni de tokenizer : la suite tourne
+#  hors ligne vis-à-vis de Hugging Face, toutes familles confondues (conftest.py
+#  ne couvre que pytest).
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
 PY_VERSION="${AI_STACK_PYTHON_VERSION:-3.12}"
 
 declare -a BILAN=()
@@ -92,8 +96,12 @@ sys.exit(ko)' ) || rc=1
 famille_coherence() {
   titre "coherence"
   local rc=0
-  ( cd "${RACINE}" && python3 scripts/verify-coherence.py ) || rc=1
-  ( cd "${RACINE}" && python3 scripts/test-context-guard.py ) || rc=1
+  #  Le Python du venv de test, pas `python3` : verify-coherence.py lit le
+  #  YAML, et sur un Mac python3 n'a pas PyYAML (Ubuntu l'embarque, ce qui
+  #  masquait le problème sous Linux).
+  venv_test || { note coherence ÉCHEC "environnement de test impossible à créer"; return; }
+  ( cd "${RACINE}" && "${VENV}/bin/python" scripts/verify-coherence.py ) || rc=1
+  ( cd "${RACINE}" && "${VENV}/bin/python" scripts/test-context-guard.py ) || rc=1
   [ "${rc}" -eq 0 ] && note coherence OK "doctor config + doctor guard" || note coherence ÉCHEC
 }
 
@@ -107,6 +115,10 @@ famille_pytest() {  # $1 = unitaires|integration
 
 famille_installation() {
   titre "installation (macOS simulé)"
+  #  Les venvs simulés délèguent à un VRAI interpréteur (voir _doublure) : on
+  #  leur donne celui de l'environnement de test, qui a — comme le vrai venv
+  #  litellm — PyYAML à la version du verrou.
+  if venv_test; then export SIM_VENV_PYTHON="${VENV}/bin/python"; fi
   bash "${ICI}/install/simulate-install.sh" && note installation OK "7 scénarios" || note installation ÉCHEC
 }
 

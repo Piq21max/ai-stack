@@ -81,7 +81,17 @@ jobs:
       - uses: actions/checkout@v7
       - name: Bash du système, pas celui de Homebrew
         run: /bin/bash --version | head -n1
+      #  Le python3 du runner, comme celui d'un Mac, n'a PAS PyYAML. Les venvs
+      #  simulés délèguent donc à l'environnement de test, créé depuis son
+      #  verrou — exactement ce que fait le vrai venv litellm sur la machine.
+      - name: uv et environnement de test (depuis son verrou)
+        run: |
+          brew install uv
+          uv venv -q --python 3.12 "${RUNNER_TEMP}/venv-tests"
+          VIRTUAL_ENV="${RUNNER_TEMP}/venv-tests" uv pip install -q --require-hashes -r tests/requirements.lock.txt
       - name: Simulation
+        env:
+          SIM_VENV_PYTHON: ${{ runner.temp }}/venv-tests/bin/python
         run: /bin/bash tests/install/simulate-install.sh
 
   compose:
@@ -109,7 +119,9 @@ jobs:
         run: |
           set -u
           echec=0
-          for img in $(sed -n 's/^[A-Z_]*_IMAGE="\([^"$]*\)".*/\1/p' .env.example); do
+          #  Seules les valeurs qui ont la forme d'une image (« nom:étiquette ») :
+          #  METAL_WIRED_LIMIT_MB_IMAGE="45056" se termine aussi par _IMAGE.
+          for img in $(sed -n 's/^[A-Z_]*_IMAGE="\([^"$]*:[^"$]*\)".*/\1/p' .env.example); do
             if docker manifest inspect "${img}" >/dev/null 2>&1; then
               echo "✓ ${img}"
             else

@@ -23,6 +23,10 @@ documentation, les ADR, les générateurs de `livraison/`, la CI.
 
 ## Défauts trouvés
 
+Les défauts 27 et 28 ont été trouvés **après** la première publication de la
+v1.8, par l'intégration continue qu'elle introduisait — sur un vrai macOS et
+contre les vrais registres. C'est exactement ce que l'ADR-008 en attendait.
+
 Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · 🟡 documentation fausse.
 « Silencieux » : aucun message d'erreur, nulle part.
 
@@ -54,6 +58,8 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
 | 24 | 🟡 | `SECURITY.md` | gabarit anglais de GitHub, jamais rempli | — | — |
 | 25 | 🟡 | `README.md`, `POUSSER.md` | installation depuis une archive ; mode d'emploi de création du dépôt obsolète | — | — |
 | 26 | 🟡 | `livraison/outils/` | générateurs aux chemins d'un autre environnement, version « v1.7.0 » en dur | — | chemins et version déduits |
+| 27 | 🔴 | `scripts/40-setup-logrotate.sh`, `ai-manager.sh` | `python3` + `import yaml` : échoue sur un vrai Mac (ni Apple ni Homebrew n'ont PyYAML) ; présent depuis la 1.7 | non | CI macOS ; S1 vérifie que le YAML a été lu |
+| 28 | 🔴 | `.env.example` | image LibreChat dans l'ancien espace `danny-avila`, où la v0.8.9 n'existe pas | non | job `images` de la CI |
 
 ## Ce qui n'a pas pu être vérifié ici
 
@@ -62,8 +68,9 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
 - **Exécution réelle** : `ai-manager.sh doctor`, `doctor librechat --deep`,
   Metal, launchd, Homebrew. La simulation prouve l'enchaînement des scripts,
   pas le comportement de ces outils (ADR-008).
-- **Existence de chaque image épinglée** (`mongo:8.0.40` notamment) : le job
-  `images` de la CI l'interroge à chaque poussée et chaque semaine.
+- **Existence des images épinglées** : vérifiée par la CI le 12 décembre pour
+  neuf des dix ; la dixième (LibreChat) a été corrigée par le défaut n°28 et
+  est revérifiée à chaque poussée et chaque semaine.
 - **Étiquette SearXNG** (`2026.8.22-9fea41204`) : inchangée, non réévaluée.
 - **Identifiants des modèles cloud** hors OpenRouter (Anthropic, OpenAI,
   Mistral…) : non réactualisés, signalés dans `.env.example`. À contrôler par

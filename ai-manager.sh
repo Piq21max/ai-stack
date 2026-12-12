@@ -3762,12 +3762,17 @@ cmd_doctor() {
   #  C'est le contrôle à passer AVANT de démarrer, et après toute édition.
   if [ "${scope}" = "all" ] || [ "${scope}" = "config" ]; then
     ais_header "Cohérence des fichiers de configuration"
-    local checker="${AI_STACK_SCRIPTS}/verify-coherence.py"
+    local checker="${AI_STACK_SCRIPTS}/verify-coherence.py" py_yaml=""
+    #  ⚠ PAS `python3` : le contrôle lit le YAML, et sur un Mac python3 n'a
+    #    pas PyYAML (voir ais_python_yaml dans bin/lib/common.sh).
+    py_yaml="$(ais_python_yaml)" || py_yaml=""
     if [ ! -f "${checker}" ]; then
       ais_warn "Absent : ${checker} — contrôle de cohérence ignoré."
-    elif ! ais_has python3; then
-      ais_warn "python3 absent — contrôle de cohérence ignoré."
-    elif ( cd "${AI_STACK_ROOT}" && python3 "${checker}" ); then
+    elif [ -z "${py_yaml}" ]; then
+      ais_warn "Contrôle de cohérence NON exécuté : aucun Python avec PyYAML
+       (ni ${AI_STACK_VENVS:-venvs}/litellm, ni python3). Avant l'installation :
+       ai-manager.sh test coherence   (crée son propre environnement)."
+    elif ( cd "${AI_STACK_ROOT}" && "${py_yaml}" "${checker}" ); then
       ais_ok "Les quatre sources de vérité concordent."
     else
       ais_error "Incohérence entre les fichiers de configuration (détail ci-dessus).

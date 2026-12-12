@@ -89,6 +89,14 @@ for c in uname sw_vers brew docker sudo sysctl plutil newsyslog pgrep ollama uv 
 done
 export PATH="${SIM}/bin:${PATH}"
 export AI_STACK_ASSUME_YES=1
+#  Interpréteur réel derrière les venvs simulés (voir _doublure). Par défaut
+#  le venv de test du dépôt s'il existe, sinon python3 — qui, sur un Mac, n'a
+#  pas PyYAML : S1 le signalera alors, ce qui est voulu.
+if [ -z "${SIM_VENV_PYTHON:-}" ]; then
+  SIM_VENV_PYTHON="${AI_STACK_TESTS_VENV:-${DEPOT}/venvs/tests}/bin/python"
+  [ -x "${SIM_VENV_PYTHON}" ] || SIM_VENV_PYTHON="$(command -v python3)"
+fi
+export SIM_VENV_PYTHON
 unset AI_STACK_ROOT AI_STACK_UI
 
 printf 'Simulation dans %s\n' "${SIM}"
@@ -101,6 +109,14 @@ if bash "${RACINE}/scripts/00-bootstrap.sh" --sans-demarrage >"${SIM}/s1.log" 2>
 else
   ko "le script d'installation échoue (code $?)" "dernières lignes : $(tail -n 5 "${SIM}/s1.log" | tr '\n' '|')"
 fi
+
+#  Le contrôle des bornes de journaux (étape 8) doit avoir RÉELLEMENT tourné :
+#  un avertissement « non vérifiées » laisse l'installation finir en 0. C'est
+#  ainsi que l'absence de PyYAML sur macOS est passée inaperçue jusqu'en v1.8.
+grep -q "bornent tous leurs journaux" "${SIM}/s1.log" \
+  && ok "bornes de journaux des conteneurs réellement vérifiées (YAML lu)" \
+  || ko "bornes de journaux NON vérifiées pendant l'installation" \
+        "$(grep -A2 -i "PyYAML\|bornes" "${SIM}/s1.log" | head -n 4 | tr '\n' '|')"
 
 ENV="${RACINE}/.env"
 verifie ".env créé" test -f "${ENV}"
@@ -151,11 +167,26 @@ for src in "${RACINE}"/conf/launchd/*.plist; do
     [ -f "${cand}" ] && dst="${cand}"
   done
   if [ -z "${dst}" ]; then ko "${label} : aucun plist installé"; continue; fi
-  if python3 -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))' "${dst}" 2>/dev/null \
-     && ! grep -q '__[A-Z_]*__' "${dst}" && ! grep -q CHANGEME "${dst}" && grep -q "${RACINE}" "${dst}"; then
+  #  Quatre conditions, évaluées SÉPARÉMENT : la CI macOS a signalé un échec
+  #  sur les sept plists sans qu'on puisse savoir laquelle tombait.
+  #  `LC_ALL=C` : hors locale C, la plage [A-Z] de grep peut englober les
+  #  minuscules (ordre de collation) et voir des « marqueurs » qui n'en sont pas.
+  raisons=""
+  python3 -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))' "${dst}" 2>/dev/null \
+    || raisons="${raisons} XML-invalide"
+  marqueurs="$(LC_ALL=C grep -o '__[A-Z_]*__' "${dst}" | sort -u | tr '\n' ' ')"
+  [ -z "${marqueurs}" ] || raisons="${raisons} marqueurs-non-résolus:[ ${marqueurs}]"
+  ! grep -q CHANGEME "${dst}" || raisons="${raisons} CHANGEME"
+  #  La racine est comparée sous sa forme PHYSIQUE aussi : sur macOS, /var est
+  #  un lien vers /private/var, et les scripts résolvent leurs chemins par
+  #  `cd -P`.
+  racine_p="$(cd -P "${RACINE}" && pwd)"
+  grep -q "${RACINE}" "${dst}" || grep -q "${racine_p}" "${dst}" \
+    || raisons="${raisons} racine-absente(${racine_p})"
+  if [ -z "${raisons}" ]; then
     ok "${label} : plist valide, marqueurs résolus, chemins dans l'arborescence"
   else
-    ko "${label} : plist invalide ou marqueurs non résolus" "${dst}"
+    ko "${label} : plist invalide ou marqueurs non résolus" "${raisons# } — ${dst}"
   fi
 done
 

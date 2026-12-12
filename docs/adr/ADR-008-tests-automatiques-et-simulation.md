@@ -61,7 +61,7 @@ Une simulation n'a de valeur que si elle **peut échouer pour la bonne raison**.
 
 - **Plus facile :** modifier un script en sachant en deux minutes s'il casse l'installation ; monter une bibliothèque de version en sachant si un réglage cesse d'être lu.
 - **Plus difficile :** une doublure à maintenir quand un script appelle un nouvel outil système. Sous Linux, un outil macOS non simulé est introuvable et le banc échoue ; sous macOS, il serait **réellement exécuté**. La liste des commandes simulées est donc explicite (`simulate-install.sh`) et doit suivre les scripts.
-- **Constaté :** dès sa première exécution, la simulation a relevé deux écarts que la relecture avait laissés passer — une variable lue par un script mais absente de `.env.example`, et un nombre de scripts annoncé faux dans un ADR. Elle verrouille désormais les corrections de la relecture (`docs/revue/RELECTURE-v1.8.0.md`).
+- **Constaté :** dès sa première exécution, la simulation a relevé deux écarts que la relecture avait laissés passer — une variable lue par un script mais absente de `.env.example`, et un nombre de scripts annoncé faux dans un ADR. Puis la **première exécution de la CI** a trouvé ce que ni la relecture ni la simulation sous Linux ne pouvaient voir : l'installation échouait sur un vrai Mac (`python3` y est dépourvu de PyYAML, contrairement à celui d'Ubuntu), et l'image LibreChat épinglée n'existait pas. Leçon retenue : les venvs simulés délèguent désormais à un vrai interpréteur au lieu de répondre « 0 » à tout, et la simulation vérifie que le YAML a réellement été lu.
 
 ## Actions
 

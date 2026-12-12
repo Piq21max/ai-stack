@@ -190,8 +190,10 @@ rm -f "${TMP}"
 #    On compte donc SERVICE PAR SERVICE, après résolution des ancres — ce que
 #    seul un analyseur YAML sait faire, jamais grep.
 ais_header "Vérification des bornes de journaux des conteneurs"
-if ais_has python3; then
-  if logging_report="$(python3 - "${AI_STACK_COMPOSE_DIR}/compose.yml" <<'PYEOF'
+#  `ais_python_yaml` et non `python3` : sur un Mac, python3 n'a pas PyYAML
+#  (voir bin/lib/common.sh). Le venv litellm, créé à l'étape 3, l'a.
+if py_yaml="$(ais_python_yaml)"; then
+  if logging_report="$("${py_yaml}" - "${AI_STACK_COMPOSE_DIR}/compose.yml" <<'PYEOF'
 import sys, yaml, io
 services = yaml.safe_load(io.open(sys.argv[1], encoding="utf-8")).get("services", {})
 nus = [n for n, s in services.items()
@@ -217,11 +219,13 @@ PYEOF
     exit 1
   fi
 else
-  #  Pas de python3 : on le DIT, plutôt que de laisser une section vide se
-  #  lire comme « rien à signaler ».
-  ais_warn "python3 absent : les bornes de journaux des conteneurs n'ont PAS
-       été vérifiées. Le niveau 1 de la stratégie anti-explosion est donc
-       inconnu.  →  ai-manager.sh doctor config  (contrôle n°18)"
+  #  Aucun Python capable de lire le YAML : on le DIT, plutôt que de laisser
+  #  une section vide se lire comme « rien à signaler ». Après l'étape 3, ce
+  #  cas signale un venv litellm absent ou incomplet.
+  ais_warn "Aucun Python avec PyYAML (ni ${AI_STACK_VENVS}/litellm, ni python3) :
+       les bornes de journaux des conteneurs n'ont PAS été vérifiées. Le
+       niveau 1 de la stratégie anti-explosion est donc inconnu.
+       →  ai-manager.sh update venvs, puis ai-manager.sh doctor config"
 fi
 
 # -----------------------------------------------------------------------------

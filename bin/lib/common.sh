@@ -419,6 +419,34 @@ ais_sha256() {
 }
 ais_lock_fingerprint() { ais_sha256 "${1}"; }
 
+# Chemin d'un interpréteur Python CAPABLE DE LIRE DU YAML, ou code 1.
+#
+#  ⚠ `python3` NE SUFFIT PAS SUR UN MAC. Ni le Python d'Apple ni celui de
+#    Homebrew n'embarquent PyYAML ; seul le Python d'Ubuntu le fait. Jusqu'en
+#    v1.8, l'installation (étape 8, bornes des journaux) et `doctor config`
+#    appelaient `python3` et `import yaml` : tout passait sous Linux — y
+#    compris dans la simulation — et l'installation échouait sur un vrai Mac.
+#    C'est l'intégration continue macOS qui l'a montré.
+#
+#    Ordre de préférence :
+#      1. le venv `litellm` : créé à l'étape 3 DEPUIS SON VERROU, qui contient
+#         PyYAML (dépendance de LiteLLM) — donc toujours présent après
+#         l'installation, à une version connue ;
+#      2. `python3`, s'il se trouve avoir PyYAML (Linux, ou installation
+#         personnelle) — utile avant que les venvs existent.
+ais_python_yaml() {
+  local cand
+  for cand in "${AI_STACK_VENVS:-${AI_STACK_ROOT}/venvs}/litellm/bin/python" \
+              "$(command -v python3 2>/dev/null || true)"; do
+    [ -n "${cand}" ] && [ -x "${cand}" ] || continue
+    if "${cand}" -c 'import yaml' >/dev/null 2>&1; then
+      printf '%s' "${cand}"
+      return 0
+    fi
+  done
+  return 1
+}
+
 # Arrêt gracieux puis brutal : SIGTERM, attente, puis SIGKILL.
 # Un modèle de 40 Go en mémoire met plusieurs secondes à être libéré ; tuer
 # trop vite laisse la mémoire unifiée occupée jusqu'au ramasse-miettes du noyau.

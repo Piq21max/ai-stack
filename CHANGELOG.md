@@ -58,6 +58,16 @@ Procédure pour une installation existante : [`docs/MIGRATION-v1.8.md`](docs/MIG
 
 ### Corrigé — autres défauts
 
+- **Installation impossible sur un vrai Mac** (défaut présent depuis la 1.7) :
+  l'étape 8 (bornes des journaux) et `doctor config` lisaient le YAML avec
+  `python3`, qui n'a PyYAML ni chez Apple ni chez Homebrew — seulement sous
+  Ubuntu, d'où son invisibilité hors Mac. Ils utilisent désormais le venv
+  `litellm` (`ais_python_yaml`). Révélé par la CI macOS dès sa première
+  exécution ; la simulation échoue désormais si ce contrôle n'a pas tourné.
+- **Scénario B sans image** : LibreChat a changé d'espace (`danny-avila` →
+  `librechat-ai`) ; `ghcr.io/danny-avila/librechat:v0.8.9` n'existe pas.
+  Image corrigée en `ghcr.io/librechat-ai/librechat:v0.8.9`. Révélé par le
+  job « images » de la CI.
 - **Installation bloquée** : le greffon `docker compose` de Homebrew n'était pas
   déclaré dans `~/.docker/config.json` ; `10-install-brew-packages.sh` le fait.
 - Les venvs utilisaient le `python3` lié par Homebrew (3.13/3.14) au lieu de
