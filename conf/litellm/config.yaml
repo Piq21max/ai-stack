@@ -1125,22 +1125,22 @@ router_settings:
   #      3. le cloud, payant, en dernier ressort seulement.
   fallbacks:
     # Voie locale en panne → autre modèle Ollama → MLX (gratuit) → cloud.
-    - local-fast:    ["local-chat", "mlx-fast", "cloud-cheap"]
-    - local-chat:    ["local-moe", "mlx-fast", "cloud-cheap"]
-    - local-moe:     ["local-chat", "mlx-fast", "cloud-cheap"]
-    - local-smart:   ["local-moe", "mlx-fast", "cloud-smart"]
-    - local-code:    ["local-chat", "mlx-fast", "cloud-smart"]
-    - local-vision:  ["cloud-vision"]
+    - local-fast: ["local-chat", "mlx-fast", "cloud-cheap"]
+    - local-chat: ["local-moe", "mlx-fast", "cloud-cheap"]
+    - local-moe: ["local-chat", "mlx-fast", "cloud-cheap"]
+    - local-smart: ["local-moe", "mlx-fast", "cloud-smart"]
+    - local-code: ["local-chat", "mlx-fast", "cloud-smart"]
+    - local-vision: ["cloud-vision"]
     # ⚠ `mlx-fast` ne replie PLUS sur `local-chat` : un secours ne peut pas
     #   avoir pour secours ce qu'il secourt. S'il tombe à son tour, c'est que
     #   les DEUX moteurs locaux sont morts — le cloud est alors légitime.
-    - mlx-fast:      ["cloud-cheap"]
+    - mlx-fast: ["cloud-cheap"]
     # Voie cloud en panne → équivalent local. Le service continue, dégradé
     # en capacité mais jamais interrompu — et sans jamais coûter davantage.
-    - cloud-cheap:   ["local-chat"]
-    - cloud-smart:   ["local-smart", "local-moe"]
+    - cloud-cheap: ["local-chat"]
+    - cloud-smart: ["local-smart", "local-moe"]
     - cloud-longctx: ["local-moe"]
-    - cloud-vision:  ["local-vision"]
+    - cloud-vision: ["local-vision"]
     # Les quatre voies spécialisées (section 1.4) replient sur l'équivalent
     # local LE PLUS PROCHE DE LEUR RAISON D'ÊTRE, jamais sur un autre cloud :
     #   turbo      → local-fast  : on perd le débit, on garde la réactivité ;
@@ -1154,9 +1154,9 @@ router_settings:
     #   non-réutilisation des prompts) : replier vers `local-smart` est alors
     #   le meilleur choix possible, puisque le local ne sort pas de la machine.
     #   C'est le seul repli qui RENFORCE la garantie au lieu de l'affaiblir.
-    - cloud-turbo:      ["local-fast", "local-chat"]
-    - cloud-open:       ["local-chat"]
-    - cloud-lab:        ["local-chat"]
+    - cloud-turbo: ["local-fast", "local-chat"]
+    - cloud-open: ["local-chat"]
+    - cloud-lab: ["local-chat"]
     - cloud-enterprise: ["local-smart", "local-moe"]
 
   # ---- Repli spécifique « contexte trop grand » ------------------------------
@@ -1184,11 +1184,11 @@ router_settings:
   #  Si vous voyez cloud-longctx apparaître dans `ai-manager.sh budget` sans
   #  l'avoir demandé, c'est ici que ça se passe.
   context_window_fallbacks:
-    - local-fast:  ["cloud-longctx"]
-    - local-chat:  ["cloud-longctx"]
-    - local-moe:   ["cloud-longctx"]
+    - local-fast: ["cloud-longctx"]
+    - local-chat: ["cloud-longctx"]
+    - local-moe: ["cloud-longctx"]
     - local-smart: ["cloud-longctx"]
-    - local-code:  ["cloud-longctx"]
+    - local-code: ["cloud-longctx"]
 
   # ---- Repli « REFUS DE POLITIQUE DE CONTENU » --------------------------------
   #
@@ -1208,13 +1208,13 @@ router_settings:
   #  ne filtre pas et ne sort pas de la machine. C'est le seul cas de la stack
   #  où un repli AMÉLIORE à la fois la disponibilité et la confidentialité.
   content_policy_fallbacks:
-    - cloud-smart:      ["local-smart"]
-    - cloud-cheap:      ["local-chat"]
-    - cloud-longctx:    ["local-moe"]
-    - cloud-vision:     ["local-vision"]
-    - cloud-turbo:      ["local-fast"]
-    - cloud-open:       ["local-chat"]
-    - cloud-lab:        ["local-chat"]
+    - cloud-smart: ["local-smart"]
+    - cloud-cheap: ["local-chat"]
+    - cloud-longctx: ["local-moe"]
+    - cloud-vision: ["local-vision"]
+    - cloud-turbo: ["local-fast"]
+    - cloud-open: ["local-chat"]
+    - cloud-lab: ["local-chat"]
     - cloud-enterprise: ["local-smart"]
 
   # ---- Quarantaine active ------------------------------------------------------

@@ -68,6 +68,30 @@ jobs:
           category: "/language:${{ matrix.language }}"
           output: sarif-results
 
+      #  Chaque résultat écrit aussi dans le journal du job : lisible partout
+      #  (`gh run view --log`), sans droit sur les alertes ni accès au
+      #  stockage des artefacts.
+      - name: Résultats dans le journal
+        if: always()
+        run: |
+          python3 - <<'PY'
+          import glob, json
+          n = 0
+          for f in sorted(glob.glob("sarif-results/*.sarif")):
+              run = json.load(open(f, encoding="utf-8"))["runs"][0]
+              regles = {r["id"]: r for r in run["tool"]["driver"].get("rules", [])}
+              for r in run.get("results", []):
+                  loc = r["locations"][0]["physicalLocation"]
+                  regle = regles.get(r["ruleId"], {})
+                  sev = regle.get("properties", {}).get("security-severity", "-")
+                  print("RESULTAT\t%s\t%s\t%s\t%s:%s\t%s" % (
+                      r["ruleId"], r.get("level", "warning"), sev,
+                      loc["artifactLocation"]["uri"], loc.get("region", {}).get("startLine", "?"),
+                      r["message"]["text"].replace("\n", " ")[:300]))
+                  n += 1
+          print("TOTAL\t%d résultat(s)" % n)
+          PY
+
       - name: Résultats SARIF en artefact
         if: always()
         uses: actions/upload-artifact@v7
