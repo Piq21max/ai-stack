@@ -62,6 +62,7 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
 | 28 | 🔴 | `.env.example` | image LibreChat dans l'ancien espace `danny-avila`, où la v0.8.9 n'existe pas | non | job `images` de la CI |
 | 29 | 🟠 | `scripts/10-install-brew-packages.sh` | shellcheck non installé, alors que `doctor config` l'exige : jamais vert sur un Mac neuf | non | CI macOS (S3) ; vérification de l'étape 1 |
 | 30 | 🟠 | `ai-manager.sh`, `backup.sh`, `30-`/`40-setup-*.sh`, `verify-scenario-b.sh` | `cmd \| grep -q` sous `pipefail` : condition aléatoirement fausse (SIGPIPE) — dont un dump de base sauté par la sauvegarde | oui | contrôle 16 avec le shellcheck de Homebrew (SC2337) |
+| 31 | 🟡 | `services/ai-bus/app.py` | un chemin avec un octet nul faisait répondre 500 au lieu de refuser | non | `test_octet_nul_refuse_sans_erreur_500` |
 
 ## Ce qui n'a pas pu être vérifié ici
 
@@ -91,7 +92,8 @@ Gravité : 🔴 fonction perdue ou sécurité · 🟠 fonction dégradée · �
 | | v1.7.0 | v1.8.0 |
 |---|---|---|
 | Contrôles de cohérence | 33 | 35 |
-| Tests automatiques hors `doctor` | 22 (garde-fou) | 22 + 38 pytest + 7 scénarios d'installation |
+| Tests automatiques hors `doctor` | 22 (garde-fou) | 22 + 40 pytest + 7 scénarios d'installation |
+| Alertes CodeQL ouvertes | — | 0 (8 corrigées le 12 décembre) |
 | Dépendances Python à version exacte | 0 % | 100 %, empreintes exigées |
 | Tags d'image flottants | 3 | 0 |
 | ADR | 6 | 10 |

@@ -200,11 +200,12 @@ async def _read_bounded(upload: UploadFile, limit: int = MAX_UPLOAD_BYTES) -> by
     return b"".join(morceaux)
 
 
-def _dans_le_bac(cible: Path) -> bool:
+def _chemin_dans_le_bac(relatif: str) -> Path:
     """
-    Vrai si `cible` est bien À L'INTÉRIEUR du bac à sable.
+    Chemin ABSOLU et RÉSOLU de `relatif` à l'intérieur du bac à sable — ou
+    refus 403. Toute lecture et toute énumération passent par ici.
 
-    ⚠ `str(cible).startswith(str(SANDBOX))` EST FAUX, et l'était ici.
+    ⚠ `str(cible).startswith(str(SANDBOX))` EST FAUX, et l'a été ici.
       La comparaison porte sur des chaînes, pas sur des chemins :
 
           SANDBOX = /data/sandbox
@@ -212,19 +213,38 @@ def _dans_le_bac(cible: Path) -> bool:
           startswith → VRAI, alors que la cible est AILLEURS.
 
       Il suffit d'un répertoire frère dont le nom commence par celui du bac
-      pour que le confinement cède — et un nom comme « sandbox-backup » ou
-      « sandbox.old » n'a rien d'exotique.
+      pour que le confinement cède — et « sandbox-backup » ou « sandbox.old »
+      n'ont rien d'exotique. Le préfixe comparé est donc la racine SUIVIE DU
+      SÉPARATEUR (« /data/sandbox/ ») : un frère ne peut plus le partager.
 
-      `Path.is_relative_to` raisonne composant par composant et ne se laisse
-      pas prendre. La résolution préalable (`.resolve()`) reste indispensable :
-      c'est elle qui neutralise `..` ET les liens symboliques.
+    ⚠ LA RÉSOLUTION PRÉCÈDE LE CONTRÔLE. `os.path.realpath` neutralise `..`
+      ET suit les liens symboliques : un lien posé dans le bac vers
+      l'extérieur est jugé sur sa vraie cible.
+
+    POURQUOI `os.path` ET NON `pathlib` (v1.8)
+      La v1.7 écrivait `Path.resolve().is_relative_to(...)`, tout aussi juste.
+      Mais l'analyse CodeQL ne reconnaît comme protection que le couple
+      « normalisation os.path + startswith » : elle signalait six injections
+      de chemin qui n'en étaient pas, et un faux positif qu'on laisse ouvert
+      finit par masquer un vrai. Le comportement est inchangé — les tests
+      `test_lecture_hors_du_bac_refusee` et suivants le vérifient.
+
+    Toute erreur (octet nul, boucle de liens…) REFUSE : un contrôle d'accès
+    qui échoue doit fermer, jamais ouvrir.
     """
     try:
-        return cible.resolve().is_relative_to(SANDBOX.resolve())
-    except (OSError, RuntimeError):
-        # resolve() peut lever sur une boucle de liens symboliques : dans le
-        # doute, on refuse. Un contrôle d'accès qui échoue doit fermer.
-        return False
+        racine = os.path.realpath(SANDBOX)
+        cible = os.path.realpath(os.path.join(racine, relatif))
+    except (OSError, ValueError, RuntimeError):
+        raise HTTPException(403, "Chemin hors du bac à sable")
+    if cible.startswith(racine + os.sep):
+        return Path(cible)
+    if cible == racine:
+        # Le bac lui-même (lister sa racine) : on rend la racine, pas la
+        # valeur reçue — elles sont égales, mais seule la première est sûre
+        # par construction.
+        return Path(racine)
+    raise HTTPException(403, "Chemin hors du bac à sable")
 STT_LANGUAGE = os.environ.get("AUDIO_STT_LANGUAGE", "auto")
 
 # =============================================================================
@@ -847,9 +867,7 @@ async def files_list(_: Guarded, subdir: str = "") -> list[dict[str, Any]]:
     c'est ce qui empêche `../../etc/passwd` de sortir du périmètre. Contrôler
     la chaîne avant résolution ne suffit pas — les liens symboliques passent.
     """
-    target = (SANDBOX / subdir).resolve()
-    if not _dans_le_bac(target):
-        raise HTTPException(403, "Chemin hors du bac à sable")
+    target = _chemin_dans_le_bac(subdir)
     if not target.is_dir():
         raise HTTPException(404, "Répertoire introuvable")
     return [
@@ -866,9 +884,7 @@ async def files_list(_: Guarded, subdir: str = "") -> list[dict[str, Any]]:
 @app.get("/files/read", tags=["fichiers"], summary="Lire un fichier texte du bac à sable")
 async def files_read(_: Guarded, path: str, max_bytes: int = 200_000) -> dict[str, Any]:
     """Lit un fichier texte. Même contrôle de confinement que ci-dessus."""
-    target = (SANDBOX / path).resolve()
-    if not _dans_le_bac(target):
-        raise HTTPException(403, "Chemin hors du bac à sable")
+    target = _chemin_dans_le_bac(path)
     if not target.is_file():
         raise HTTPException(404, "Fichier introuvable")
 

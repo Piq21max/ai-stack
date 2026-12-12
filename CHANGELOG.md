@@ -75,6 +75,20 @@ Procédure pour une installation existante : [`docs/MIGRATION-v1.8.md`](docs/MIG
   MongoDB sans le dire. Remplacé par `grep … <<< "$var"` et
   `grep … < <(commande)`. Signalé (SC2337) par le shellcheck de Homebrew,
   plus récent, sur la CI macOS.
+- **Alertes CodeQL** (8, aucune sur les workflows) :
+  - 6 « injections de chemin » dans le bus : de faux positifs — le chemin
+    était déjà résolu puis vérifié composant par composant — mais CodeQL ne
+    reconnaît pas `pathlib`. Le contrôle est réécrit avec `os.path.realpath`
+    et un préfixe suivi du séparateur, la forme qu'il reconnaît ;
+    comportement inchangé, vérifié par les tests. Au passage, un chemin
+    contenant un octet nul renvoyait une erreur 500 : il est refusé (403).
+  - 2 dans le générateur de la présentation : `.replace('\n', …)` ne
+    remplaçait que le premier saut de ligne (`replaceAll`). Présentation
+    identique, chaque libellé n'en comptant qu'un.
+  Les résultats CodeQL sont désormais aussi écrits dans le journal du job et
+  publiés en artefact.
+- **26 avertissements yamllint** (alignement en colonnes de `config.yaml`,
+  indentation de `codeql.yml`) : corrigés, contenu YAML identique.
 - **Scénario B sans image** : LibreChat a changé d'espace (`danny-avila` →
   `librechat-ai`) ; `ghcr.io/danny-avila/librechat:v0.8.9` n'existe pas.
   Image corrigée en `ghcr.io/librechat-ai/librechat:v0.8.9`. Révélé par le
@@ -122,7 +136,7 @@ Procédure pour une installation existante : [`docs/MIGRATION-v1.8.md`](docs/MIG
 ### Ajouté
 
 - **Suite de tests automatiques** (`ai-manager.sh test`, ADR-008) : statique,
-  cohérence, 27 tests unitaires (bus, façade MCP), 11 tests d'intégration contre
+  cohérence, 29 tests unitaires (bus, façade MCP), 11 tests d'intégration contre
   la vraie bibliothèque LiteLLM, **installation simulée** (7 scénarios,
   60 assertions), validation compose des deux scénarios.
 - **Intégration continue** GitHub Actions, dont la simulation sur macOS arm64 et

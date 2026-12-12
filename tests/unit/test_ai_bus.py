@@ -150,6 +150,30 @@ def test_lecture_hors_du_bac_refusee(bus, tmp_path):
         assert r.status_code == 403, chemin
 
 
+def test_enumeration_hors_du_bac_refusee(bus, tmp_path):
+    """Même confinement pour /files/list : un répertoire frère, un lien vers
+    l'extérieur et la remontée simple sont refusés ; la racine reste listable."""
+    _, client, sandbox, _ = bus
+    frere = tmp_path / "sandbox-prive"
+    frere.mkdir()
+    (sandbox / "lien-rep").symlink_to(frere, target_is_directory=True)
+    (sandbox / "dedans").mkdir()
+    for sous in ["../sandbox-prive", "lien-rep", "..", "/etc"]:
+        r = client.get("/files/list", headers=ENTETE, params={"subdir": sous})
+        assert r.status_code == 403, sous
+    assert client.get("/files/list", headers=ENTETE).status_code == 200
+    assert client.get("/files/list", headers=ENTETE, params={"subdir": "dedans"}).status_code == 200
+    assert client.get("/files/list", headers=ENTETE, params={"subdir": "dedans/.."}).status_code == 200
+
+
+def test_octet_nul_refuse_sans_erreur_500(bus):
+    """Un octet nul fait lever le système de fichiers : le contrôle doit
+    FERMER (403), pas laisser l'exception remonter en 500."""
+    _, client, *_ = bus
+    r = client.get("/files/read", headers=ENTETE, params={"path": "a\x00b"})
+    assert r.status_code == 403
+
+
 def test_lecture_bornee_et_troncature_exacte(bus):
     _, client, sandbox, _ = bus
     (sandbox / "pile.txt").write_text("x" * 64)        # EXACTEMENT le plafond

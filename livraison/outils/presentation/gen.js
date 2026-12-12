@@ -727,7 +727,7 @@ async function build() {
     });
     const st = [[N_CONTROLES, 'contrôles de cohérence,\nà froid'], ['22', 'tests du composant\nle plus sensible'],
                 ['100 %', 'ont été vus échouer\navant d’être gardés']];
-    st.forEach(([v, l], i) => stat(s, 8.4, 1.95 + i * 1.62, 4.2, v, l.replace('\n', ' ')));
+    st.forEach(([v, l], i) => stat(s, 8.4, 1.95 + i * 1.62, 4.2, v, l.replaceAll('\n', ' ')));
     s.addNotes("Analogie : le détecteur de fumée. Tout le monde en installe un ; presque " +
       "personne n'approche un briquet pour vérifier qu'il sonne. Ici, c'est obligatoire.");
   }
@@ -750,7 +750,7 @@ async function build() {
         x: x + 0.3, y: 2.1, w: w - 0.6, h: 0.95, isTextBox: true, margin: 0,
         fontFace: H, fontSize: 48, bold: true, color: c,
       });
-      s.addText(l.replace('\n', ' '), {
+      s.addText(l.replaceAll('\n', ' '), {
         x: x + 0.3, y: 3.0, w: w - 0.6, h: 1.2, isTextBox: true, margin: 0, valign: 'top',
         fontFace: B, fontSize: 12.5, color: MUTED, lineSpacing: 17,
       });
