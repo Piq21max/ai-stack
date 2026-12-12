@@ -70,6 +70,12 @@ install_formula jq              "analyse des réponses JSON de LiteLLM (budgets,
 install_formula bc              "arithmétique flottante (Bash n'en fait pas)"
 install_formula coreutils       "fournit gtimeout : borne la durée d'exécution des agents"
 install_formula watch           "supervision en continu (watch ai-manager.sh status)"
+#  ⚠ shellcheck n'est pas un confort de développeur : `doctor config` l'EXIGE
+#    (contrôle 16, lint de tous les scripts) et échoue volontairement en son
+#    absence — un lint qui n'a pas eu lieu ne s'affiche pas en vert. Jusqu'en
+#    v1.8, il n'était pas installé ici : `doctor config` ne pouvait donc jamais
+#    passer sur un Mac fraîchement installé. Licence GPL-3.0 (ADR-009).
+install_formula shellcheck      "lint des scripts, exigé par doctor config (contrôle 16)"
 
 ais_header "Python et compilation"
 #  La version vient de .env (AI_STACK_PYTHON_VERSION) quand il existe déjà ;
@@ -135,7 +141,7 @@ fi
 # -----------------------------------------------------------------------------
 ais_header "Vérification"
 missing=0
-for cmd in colima docker ollama llama-server ffmpeg tailscale socat jq bc git uv "python${PY_VERSION}"; do
+for cmd in colima docker ollama llama-server ffmpeg tailscale socat jq bc git uv shellcheck "python${PY_VERSION}"; do
   if ais_has "${cmd}"; then
     ais_row "${cmd}" "OK" "${C_GREEN}" "$(command -v "${cmd}")"
   else

@@ -99,9 +99,18 @@ famille_coherence() {
   #  Le Python du venv de test, pas `python3` : verify-coherence.py lit le
   #  YAML, et sur un Mac python3 n'a pas PyYAML (Ubuntu l'embarque, ce qui
   #  masquait le problème sous Linux).
-  venv_test || { note coherence ÉCHEC "environnement de test impossible à créer"; return; }
-  ( cd "${RACINE}" && "${VENV}/bin/python" scripts/verify-coherence.py ) || rc=1
-  ( cd "${RACINE}" && "${VENV}/bin/python" scripts/test-context-guard.py ) || rc=1
+  #  Repli sur python3 s'il a PyYAML (Ubuntu) : la famille reste exécutable
+  #  sans uv, par exemple dans un job d'intégration continue minimal.
+  local py=""
+  if venv_test; then
+    py="${VENV}/bin/python"
+  elif python3 -c 'import yaml' >/dev/null 2>&1; then
+    py="$(command -v python3)"; echo "→ repli sur ${py} (PyYAML présent)"
+  else
+    note coherence ÉCHEC "ni environnement de test (uv) ni python3 avec PyYAML"; return
+  fi
+  ( cd "${RACINE}" && "${py}" scripts/verify-coherence.py ) || rc=1
+  ( cd "${RACINE}" && "${py}" scripts/test-context-guard.py ) || rc=1
   [ "${rc}" -eq 0 ] && note coherence OK "doctor config + doctor guard" || note coherence ÉCHEC
 }
 

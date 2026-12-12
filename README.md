@@ -188,7 +188,7 @@ Ce dépôt est publié sous **licence MIT** — voir [`LICENSE`](LICENSE).
 Les composants tiers restent sous leurs licences respectives. **Aucun n'exige
 d'abonnement** pour cet usage, et aucun ne dépend de Docker Desktop. Le cœur
 est open source (OSI) — Apache 2.0, MIT ou BSD pour l'essentiel, AGPL pour
-SearXNG, GPL pour ComfyUI — **avec trois exceptions assumées et documentées** :
+SearXNG, GPL pour ComfyUI et plusieurs outils en ligne de commande (git, ShellCheck…) — **avec trois exceptions assumées et documentées** :
 
 | Composant | Licence | Pourquoi on le garde |
 |---|---|---|

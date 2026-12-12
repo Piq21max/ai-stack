@@ -64,6 +64,9 @@ Procédure pour une installation existante : [`docs/MIGRATION-v1.8.md`](docs/MIG
   Ubuntu, d'où son invisibilité hors Mac. Ils utilisent désormais le venv
   `litellm` (`ais_python_yaml`). Révélé par la CI macOS dès sa première
   exécution ; la simulation échoue désormais si ce contrôle n'a pas tourné.
+- **`doctor config` ne pouvait jamais passer sur un Mac neuf** : son contrôle
+  16 exige shellcheck (et échoue volontairement sans lui), mais l'installation
+  ne l'installait pas. Ajouté aux paquets de l'étape 1.
 - **Scénario B sans image** : LibreChat a changé d'espace (`danny-avila` →
   `librechat-ai`) ; `ghcr.io/danny-avila/librechat:v0.8.9` n'existe pas.
   Image corrigée en `ghcr.io/librechat-ai/librechat:v0.8.9`. Révélé par le

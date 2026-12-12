@@ -438,7 +438,7 @@ ais_python_yaml() {
   local cand
   for cand in "${AI_STACK_VENVS:-${AI_STACK_ROOT}/venvs}/litellm/bin/python" \
               "$(command -v python3 2>/dev/null || true)"; do
-    [ -n "${cand}" ] && [ -x "${cand}" ] || continue
+    if [ -z "${cand}" ] || [ ! -x "${cand}" ]; then continue; fi
     if "${cand}" -c 'import yaml' >/dev/null 2>&1; then
       printf '%s' "${cand}"
       return 0

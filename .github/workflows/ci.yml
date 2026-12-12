@@ -86,7 +86,9 @@ jobs:
       #  verrou — exactement ce que fait le vrai venv litellm sur la machine.
       - name: uv et environnement de test (depuis son verrou)
         run: |
-          brew install uv
+          #  shellcheck : `doctor config` (scénario S3) l'exige, comme sur le Mac
+          #  où l'étape 1 l'installe — ici `brew` est une doublure.
+          brew install uv shellcheck
           uv venv -q --python 3.12 "${RUNNER_TEMP}/venv-tests"
           VIRTUAL_ENV="${RUNNER_TEMP}/venv-tests" uv pip install -q --require-hashes -r tests/requirements.lock.txt
       - name: Simulation

@@ -17,7 +17,7 @@ La contrainte posée dès l'origine est « 100 % open source, aucune licence com
 | Open WebUI | BSD-3 + clause de marque | **non** depuis 2025 | interdiction de retirer la marque au-delà de 50 utilisateurs — sans effet ici |
 | SearXNG / ComfyUI | AGPL-3.0 / GPL-3.0 | oui | copyleft, sans effet pour un usage non distribué |
 
-Tout le reste est bien permissif (LiteLLM, Ollama, llama.cpp, MLX, mlx-audio, Qdrant, PostgreSQL, Valkey, AnythingLLM, LibreChat, Meilisearch Community, CrewAI, LangChain, FastAPI, FastMCP, Colima, Lima, Tailscale client).
+Tout le reste est bien permissif (LiteLLM, Ollama, llama.cpp, MLX, mlx-audio, Qdrant, PostgreSQL, Valkey, AnythingLLM, LibreChat, Meilisearch Community, CrewAI, LangChain, FastAPI, FastMCP, Colima, Lima, Tailscale client). Plusieurs outils en ligne de commande installés par Homebrew sont en revanche sous GPL (git, bc, coreutils, socat, ffmpeg dans sa compilation Homebrew, ShellCheck) : copyleft open source, sans effet pour un usage non distribué.
 
 ## Décision
 
