@@ -105,7 +105,7 @@ model_list:
 
   - model_name: local-fast
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_FAST   # ex: ollama_chat/qwen3:4b
+      model: os.environ/LITELLM_TARGET_OLLAMA_FAST   # ex: ollama_chat/qwen3.5:4b
       api_base: os.environ/OLLAMA_URL_FROM_HOST      # http://127.0.0.1:11434
       # Le premier appel peut inclure le chargement du modèle en mémoire
       # unifiée (plusieurs secondes). 120 s couvre ce cas sans masquer un
@@ -126,7 +126,7 @@ model_list:
 
   - model_name: local-chat
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_CHAT   # ex: ollama_chat/qwen3:14b
+      model: os.environ/LITELLM_TARGET_OLLAMA_CHAT   # ex: ollama_chat/qwen3.5:9b
       api_base: os.environ/OLLAMA_URL_FROM_HOST
       timeout: 300
       api_key: "ollama-local"
@@ -139,10 +139,10 @@ model_list:
 
   - model_name: local-smart
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_SMART  # ex: ollama_chat/qwen3:32b
+      model: os.environ/LITELLM_TARGET_OLLAMA_SMART  # ex: ollama_chat/qwen3.6:27b
       api_base: os.environ/OLLAMA_URL_FROM_HOST
-      # Un 32B Q4 génère ~10-12 jetons/s sur M4 Pro : une réponse longue peut
-      # dépasser 5 minutes. On monte donc franchement le timeout.
+      # Un 27-32B dense en Q4 génère ~10-15 jetons/s sur M4 Pro : une réponse
+      # longue peut dépasser 5 minutes. On monte donc franchement le timeout.
       timeout: 900
       api_key: "ollama-local"
     model_info:
@@ -154,7 +154,7 @@ model_list:
 
   - model_name: local-moe
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_MOE    # ex: ollama_chat/qwen3:30b-a3b
+      model: os.environ/LITELLM_TARGET_OLLAMA_MOE    # ex: ollama_chat/qwen3.6:35b-a3b
       api_base: os.environ/OLLAMA_URL_FROM_HOST
       timeout: 300
       api_key: "ollama-local"
@@ -167,7 +167,7 @@ model_list:
 
   - model_name: local-code
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_CODE   # ex: ollama_chat/qwen2.5-coder:14b
+      model: os.environ/LITELLM_TARGET_OLLAMA_CODE   # ex: ollama_chat/qwen3.6:27b-coding
       api_base: os.environ/OLLAMA_URL_FROM_HOST
       timeout: 300
       api_key: "ollama-local"
@@ -180,7 +180,7 @@ model_list:
 
   - model_name: local-vision
     litellm_params:
-      model: os.environ/LITELLM_TARGET_OLLAMA_VISION # ex: ollama_chat/qwen2.5vl:7b
+      model: os.environ/LITELLM_TARGET_OLLAMA_VISION # ex: ollama_chat/qwen3.5:9b
       api_base: os.environ/OLLAMA_URL_FROM_HOST
       timeout: 300
       api_key: "ollama-local"
@@ -347,10 +347,24 @@ model_list:
   #  C'est LE risque majeur introduit par l'ouverture multi-fournisseurs.
   #
   #  D'OÙ LA RÈGLE, SANS EXCEPTION :
-  #    · OpenRouter → prix NON déclaré ici. LiteLLM connaît sa grille et
-  #      calcule la dépense réelle par appel. Déclarer un prix à la main
-  #      dégraderait une information exacte.
+  #    · OpenRouter → prix NON déclaré ici. OpenRouter RENVOIE le coût exact de
+  #      chaque appel (`usage.cost`) et LiteLLM l'enregistre tel quel — en
+  #      streaming comme sans. Déclarer un prix à la main REMPLACERAIT ce coût
+  #      exact par une estimation : vérifié, le prix déclaré l'emporte.
   #    · TOUT AUTRE FOURNISSEUR → prix DÉCLARÉ explicitement dans `model_info`.
+  #
+  #  ⚠ CORRECTION v1.8 — LE MÉCANISME ÉTAIT MAL DÉCRIT ICI.
+  #    Ce bloc affirmait que « LiteLLM connaît la grille d'OpenRouter ». C'est
+  #    faux : la grille locale de LiteLLM 1.112 ne contient que 21 modèles
+  #    OpenRouter, et AUCUN de ceux de cette stack (ni ceux de v1.7, ni ceux de
+  #    v1.8). Si la dépense est juste, c'est grâce au `usage.cost` renvoyé par
+  #    OpenRouter, que LiteLLM demande d'office (`usage: {include: true}`).
+  #    La règle était bonne, sa justification ne l'était pas — et une
+  #    justification fausse finit toujours par guider une mauvaise décision.
+  #    Ce comportement est désormais un TEST, pas une croyance :
+  #      tests/integration/test_litellm_routing.py::test_cout_openrouter_*
+  #    simule OpenRouter et échoue si une version de LiteLLM cesse de
+  #    compter ce coût — avant qu'elle n'arrive sur le Mac.
   #
   #  POURQUOI CES PRIX SONT ÉCRITS EN DUR ICI, ET PAS DANS .env
   #  ----------------------------------------------------------
@@ -383,6 +397,8 @@ model_list:
   # ═══════════════════════════════════════════════════════════════════════════
   #
   #  TARIFS DÉCLARÉS DANS CE FICHIER — relevé du 26 août 2026, $/jeton
+  #  (non relevés à nouveau en v1.8 : bornes hautes prudentes, à confronter au
+  #   premier relevé réel — `ai-manager.sh cloud pricing` puis `budget`)
   #  ┌──────────────────────┬──────────────┬──────────────┬──────────────────┐
   #  │ Déploiement          │ entrée       │ sortie       │ Base du relevé   │
   #  ├──────────────────────┼──────────────┼──────────────┼──────────────────┤
@@ -403,7 +419,7 @@ model_list:
 
   - model_name: cloud-smart
     litellm_params:
-      model: os.environ/LITELLM_TARGET_CLOUD_SMART   # ex: openrouter/anthropic/claude-sonnet-4.5
+      model: os.environ/LITELLM_TARGET_CLOUD_SMART   # ex: openrouter/anthropic/claude-sonnet-5.5
       api_key: os.environ/OPENROUTER_API_KEY
       api_base: os.environ/OPENROUTER_API_BASE
       # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
@@ -459,7 +475,7 @@ model_list:
 
   - model_name: cloud-cheap
     litellm_params:
-      model: os.environ/LITELLM_TARGET_CLOUD_CHEAP   # ex: openrouter/google/gemini-2.5-flash
+      model: os.environ/LITELLM_TARGET_CLOUD_CHEAP   # ex: openrouter/google/gemini-3.7-flash
       api_key: os.environ/OPENROUTER_API_KEY
       api_base: os.environ/OPENROUTER_API_BASE
       # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
@@ -514,7 +530,7 @@ model_list:
 
   - model_name: cloud-longctx
     litellm_params:
-      model: os.environ/LITELLM_TARGET_CLOUD_LONGCTX # ex: openrouter/google/gemini-2.5-pro
+      model: os.environ/LITELLM_TARGET_CLOUD_LONGCTX # ex: openrouter/google/gemini-3.7-flash
       api_key: os.environ/OPENROUTER_API_KEY
       api_base: os.environ/OPENROUTER_API_BASE
       # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
@@ -571,7 +587,7 @@ model_list:
 
   - model_name: cloud-vision
     litellm_params:
-      model: os.environ/LITELLM_TARGET_CLOUD_VISION  # ex: openrouter/openai/gpt-4o-mini
+      model: os.environ/LITELLM_TARGET_CLOUD_VISION  # ex: openrouter/google/gemini-3.7-flash
       api_key: os.environ/OPENROUTER_API_KEY
       api_base: os.environ/OPENROUTER_API_BASE
       # Poids de répartition — voir SECTION 3, `routing_strategy: simple-shuffle`.
@@ -955,15 +971,9 @@ litellm_settings:
   # relais, pas l'acharnement sur un backend défaillant.
   num_retries: 2
   request_timeout: 600
-  # Codes HTTP considérés comme « réessayables ».
-  retry_policy:
-    TimeoutErrorRetries: 2
-    RateLimitErrorRetries: 2
-    InternalServerErrorRetries: 1
-    # Une erreur d'authentification ou de contenu ne se résout pas en
-    # réessayant : 0 tentative.
-    AuthenticationErrorRetries: 0
-    ContentPolicyViolationErrorRetries: 0
+  #  (La politique de tentatives PAR TYPE D'ERREUR vit dans router_settings :
+  #   voir `retry_policy`, SECTION 3. Elle était ici jusqu'en v1.8, où LiteLLM
+  #   ne la lit pas.)
 
   # ---- Rédaction des données sensibles ---------------------------------------
   # Empêche l'écriture des messages et des réponses dans les tables de log.
@@ -1019,6 +1029,25 @@ router_settings:
   #  tiré au sort échoue, LiteLLM réessaie sur ses pairs du groupe AVANT de
   #  descendre dans `fallbacks`. Une répartition figée ne fragilise donc rien.
   routing_strategy: simple-shuffle
+
+  # ---- Tentatives par type d'erreur ------------------------------------------
+  #  ⚠ DÉPLACÉ DE litellm_settings EN v1.8 — IL N'Y ÉTAIT PAS LU.
+  #    `retry_policy` est un paramètre du ROUTEUR (litellm.Router). Placé dans
+  #    litellm_settings, il devenait un simple attribut du module que rien ne
+  #    consulte : un fournisseur sans clé (401) était donc réessayé
+  #    `num_retries` fois au lieu de 0, et la bascule vers le pair du groupe —
+  #    sur laquelle repose « un fournisseur non configuré ne coûte qu'un
+  #    aller-retour » (section 1.4) — arrivait trois fois plus tard.
+  #    tests/integration/test_litellm_routing.py vérifie désormais que CHAQUE
+  #    réglage de ce fichier est effectivement lu par la version installée.
+  retry_policy:
+    TimeoutErrorRetries: 2
+    RateLimitErrorRetries: 2
+    InternalServerErrorRetries: 1
+    # Une erreur d'authentification ou de contenu ne se résout pas en
+    # réessayant : 0 tentative.
+    AuthenticationErrorRetries: 0
+    ContentPolicyViolationErrorRetries: 0
 
   # ---- Vérifications avant appel ---------------------------------------------
   # Écarte en amont un déploiement dont la fenêtre de contexte est trop petite
@@ -1188,11 +1217,10 @@ router_settings:
     - cloud-lab:        ["local-chat"]
     - cloud-enterprise: ["local-smart"]
 
-  # ---- Surveillance de santé --------------------------------------------------
-  # LiteLLM ping chaque backend en tâche de fond ; `/health` renvoie l'état
-  # consolidé, exploité par `ai-manager.sh status`.
-  # Attention : sur des modèles locaux, un health check déclenche un
-  # chargement en mémoire. On espace donc largement (10 min).
+  # ---- Quarantaine active ------------------------------------------------------
+  # `false` = la mise en quarantaine décrite plus haut (allowed_fails /
+  # cooldown_time) est bien appliquée. La surveillance de santé, elle, se règle
+  # dans general_settings (background_health_checks, health_check_interval).
   disable_cooldowns: false
 
 
@@ -1213,8 +1241,10 @@ general_settings:
   # l'historique de dépense survivent à un redémarrage. Sans base, LiteLLM
   # fonctionne mais oublie tout à chaque relance — donc plus aucun garde-fou.
   database_url: os.environ/LITELLM_DATABASE_URL
-  # Chiffre les credentials stockés en base.
-  salt_key: os.environ/LITELLM_SALT_KEY
+  # Le chiffrement des identifiants stockés en base utilise LITELLM_SALT_KEY,
+  # que LiteLLM lit DIRECTEMENT dans l'environnement (exporté depuis .env par
+  # start-litellm.sh). Une clé `salt_key` ici, comme jusqu'en v1.7, n'était lue
+  # par aucune version : elle laissait croire à un second réglage possible.
   # Permet d'ajouter un modèle depuis l'interface d'administration sans
   # rééditer ce fichier. Les modèles déclarés ici restent la référence.
   store_model_in_db: true
@@ -1225,25 +1255,44 @@ general_settings:
   proxy_batch_write_at: 60
 
   # ---- Supervision ------------------------------------------------------------
-  # Vérification périodique des backends (voir la note de la SECTION 3).
+  # LiteLLM interroge chaque backend en tâche de fond ; `/health` renvoie l'état
+  # consolidé, exploité par `ai-manager.sh status`.
+  # Attention : sur des modèles locaux, un health check déclenche un
+  # chargement en mémoire. On espace donc largement (10 min).
   background_health_checks: true
   health_check_interval: 600
 
-  # ---- Alertes budgétaires ----------------------------------------------------
-  # Seuils relatifs à partir desquels LiteLLM émet un événement d'alerte.
-  # `ai-manager.sh budget` les relit et déclenche une notification macOS.
+  # ---- Alertes -----------------------------------------------------------------
+  # Seuil, en SECONDES, au-delà duquel un appel est signalé comme lent ou
+  # bloqué par les alertes de LiteLLM (aucun canal d'alerte n'est configuré :
+  # la valeur ne sert qu'aux journaux).
+  #  ⚠ Ce commentaire parlait de « seuils budgétaires relatifs » : faux. Les
+  #    seuils de budget de la stack sont LITELLM_ALERT_THRESHOLD_SOFT / _HARD
+  #    dans .env, relus par `ai-manager.sh budget --check` (launchd).
   alerting_threshold: 300
-  # Journalise l'identité de l'appelant (clé virtuelle) sur chaque appel :
-  # c'est ce qui permet d'attribuer une dépense à un agent précis.
+  # Ne PAS recopier le texte des prompts dans les journaux de dépense.
+  # L'attribution d'une dépense à un client (clé virtuelle, alias, modèle) est
+  # enregistrée de toute façon ; le CONTENU n'a rien à faire dans PostgreSQL.
   store_prompts_in_spend_logs: false
+
+  # ---- Application des budgets si PostgreSQL ne répond pas ---------------------
+  #  `fail_closed_budget_enforcement` (LiteLLM ≥ 1.10x) refuserait en 503 toute
+  #  requête dont la dépense ne peut être vérifiée. VOLONTAIREMENT NON ACTIVÉ :
+  #  toutes nos clés portent un budget, y compris pour les modèles LOCAUX. Avec
+  #  cette option, arrêter Colima (donc PostgreSQL) pour libérer de la mémoire
+  #  couperait aussi Ollama et MLX — alors que la raison même de faire tourner
+  #  LiteLLM en natif est de survivre à cet arrêt (voir .env, section 5).
+  #  Le risque résiduel — une dépense cloud non vérifiée pendant une panne de
+  #  base — est borné par `max_tokens` et rpm/tpm, qui ne dépendent pas d'elle.
 
   # ---- Surface d'exposition ----------------------------------------------------
   # Les routes d'administration destructrices restent accessibles uniquement
-  # avec la master key ; on désactive explicitement l'accès anonyme aux
-  # métriques et à la documentation interactive, qui divulguent la liste des
-  # modèles et la topologie.
-  # (Mettre à `false` en phase de mise au point si vous utilisez /docs.)
-  disable_swagger_ui: true
+  # avec la master key. La documentation interactive (Swagger), qui divulgue
+  # la liste des routes et la topologie, est coupée par la variable
+  # d'environnement NO_DOCS (voir .env, section 5) — PAS par ce fichier.
+  #  ⚠ Jusqu'en v1.7, une clé `disable_swagger_ui: true` figurait ici. Aucune
+  #    version de LiteLLM ne la lit : la documentation interactive restait
+  #    servie sur « / », alors que ce commentaire affirmait l'inverse.
 
 
 # =============================================================================

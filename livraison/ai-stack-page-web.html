@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="description" content="Stack IA locale sur Mac Mini M4 Pro 64 Go — architecture de référence, documentation complète et six ADR.">
+<meta name="description" content="Stack IA locale sur Mac Mini M4 Pro 64 Go — architecture de référence, documentation complète et dix ADR.">
 <style>:root{color-scheme:light}body{margin:0}img{max-width:100%}[hidden]{display:none!important}</style>
 </head>
 <body>
@@ -239,6 +239,15 @@ html { scroll-behavior: smooth; }
   body { background: #fff; color: #000; font-size: 10pt; }
 }
 
+/* ═══ Code en ligne dans la prose ══════════════════════════════════════════
+   Un chemin de fichier en <code> est un seul « mot » de 40 caractères et plus :
+   sur un téléphone de 390 px, il ne se coupe pas et fait défiler TOUTE la page
+   à l'horizontale (cas de tests/integration/test_litellm_routing.py en v1.8,
+   détecté par audit.py). On autorise la coupure dans les paragraphes et les
+   listes seulement : les tableaux, eux, défilent déjà dans leur propre cadre
+   et y couper le code les rendrait illisibles. */
+.doc p code, .doc li code { overflow-wrap: anywhere; }
+
 </style>
 
 <div class="wrap">
@@ -249,27 +258,27 @@ html { scroll-behavior: smooth; }
     <div class="rail-h">
       <div class="rail-k">Documentation</div>
       <div class="rail-t">ai-stack</div>
-      <div class="rail-v">v1.7.0 · 04/09/2026</div>
+      <div class="rail-v">v1.8.0 · 12/12/2026</div>
       <!--  Le bouton est dans l'EN-TÊTE du rail, pas à sa fin : le sommaire
             compte plus de cent entrées, et placé après elles le bouton
             n'était atteignable qu'au prix d'un long défilement. -->
       <button class="theme" id="tt" type="button">Basculer le thème</button>
     </div>
     <div class="rail-l">
-      <a class="n1" href="#stack-ia-locale-mac-mini-m4-pro-64-go">Stack IA locale — Mac Mini M4 Pro 64 Go</a><a class="n2" href="#les-six-principes-qui-gouvernent-toute-l-architecture">Les six principes qui gouvernent toute l&#x27;architecture</a><a class="n1" href="#section-1-vue-d-ensemble-inventaire-arborescence-et-diagrammes">Section 1 — Vue d&#x27;ensemble, inventaire, arborescence et diagrammes</a><a class="n2" href="#1-1-inventaire-complet-des-composants">1.1 Inventaire complet des composants</a><a class="n2" href="#1-2-inventaire-par-stack-technique">1.2 Inventaire par stack technique</a><a class="n2" href="#1-3-arborescence-compl-te">1.3 Arborescence complète</a><a class="n2" href="#1-4-sch-ma-r-seau-quatre-couches-et-le-bus-transverse">1.4 Schéma réseau — quatre couches et le bus transverse</a><a class="n1" href="#section-2-moteurs-de-conteneurs-et-matrice-de-d-ploiement">Section 2 — Moteurs de conteneurs et matrice de déploiement</a><a class="n2" href="#2-1-pourquoi-docker-desktop-est-cart">2.1 Pourquoi Docker Desktop est écarté</a><a class="n2" href="#2-2-comparatif-des-alternatives-libres-sur-apple-silicon">2.2 Comparatif des alternatives libres sur Apple Silicon</a><a class="n2" href="#2-3-matrice-de-d-ploiement-bare-metal-ou-conteneur">2.3 Matrice de déploiement — bare-metal ou conteneur</a><a class="n2" href="#2-4-le-franchissement-vm-h-te-le-point-de-friction">2.4 Le franchissement VM → hôte : le point de friction</a><a class="n2" href="#2-5-strat-gie-serverless-local-z-ro-gaspillage-de-ram">2.5 Stratégie « serverless local » — zéro gaspillage de RAM</a><a class="n2" href="#2-6-dimensionnement-des-mod-les">2.6 Dimensionnement des modèles</a><a class="n1" href="#section-3-capacit-s-transverses-documents-images-audio-fichiers">Section 3 — Capacités transverses : documents, images, audio, fichiers</a><a class="n2" href="#3-1-le-probl-me-une-capacit-prisonni-re-de-l-outil-qui-l-h-berge">3.1 Le problème : une capacité prisonnière de l&#x27;outil qui l&#x27;héberge</a><a class="n2" href="#3-2-la-r-ponse-le-bus-de-capacit-s-ai-bus">3.2 La réponse : le bus de capacités (ai-bus)</a><a class="n2" href="#3-3-les-quatre-modalit-s-moteur-par-moteur">3.3 Les quatre modalités, moteur par moteur</a><a class="n2" href="#3-4-l-audio-dans-les-deux-sens-dans-un-seul-processus">3.4 L&#x27;audio dans les deux sens, dans un seul processus</a><a class="n2" href="#3-5-l-image-g-n-rative-comfyui-derri-re-une-api-stable">3.5 L&#x27;image générative : ComfyUI derrière une API stable</a><a class="n2" href="#3-6-les-fichiers-le-bac-sable-comme-espace-d-change">3.6 Les fichiers : le bac à sable comme espace d&#x27;échange</a><a class="n2" href="#3-7-croiser-les-ensembles-quatre-cha-nes-de-bout-en-bout">3.7 ⭐ Croiser les ensembles — quatre chaînes de bout en bout</a><a class="n2" href="#3-8-le-corpus-documentaire-deux-interfaces-deux-besoins">3.8 Le corpus documentaire — deux interfaces, deux besoins</a><a class="n2" href="#3-9-architecture-interne-d-anythingllm-et-le-port-8888">3.9 Architecture interne d&#x27;AnythingLLM — et le port 8888</a><a class="n2" href="#3-10-qdrant-plut-t-que-chroma-quatre-raisons-mesurables">3.10 Qdrant plutôt que Chroma — quatre raisons mesurables</a><a class="n2" href="#3-11-le-pipeline-rag-complet">3.11 Le pipeline RAG complet</a><a class="n2" href="#3-12-strat-gie-d-embeddings">3.12 Stratégie d&#x27;embeddings</a><a class="n2" href="#3-13-reranking-sur-metal-mise-en-uvre">3.13 Reranking sur Metal — mise en œuvre</a><a class="n2" href="#3-14-r-glages-recommand-s-par-type-de-corpus">3.14 Réglages recommandés par type de corpus</a><a class="n1" href="#section-4-configuration-litellm-et-garde-fou-financier">Section 4 — Configuration LiteLLM et garde-fou financier</a><a class="n2" href="#4-1-le-principe-des-alias-fonctionnels">4.1 Le principe des alias fonctionnels</a><a class="n2" href="#4-2-le-cloud-n-est-pas-un-secours-c-est-la-seconde-voie">4.2 Le cloud n&#x27;est pas un secours : c&#x27;est la seconde voie</a><a class="n2" href="#4-3-le-plafond-est-pilot-par-le-client">4.3 Le plafond est piloté par le client</a><a class="n2" href="#4-4-les-cha-nes-de-repli-de-panne-sym-triques">4.4 Les chaînes de repli de panne — symétriques</a><a class="n2" href="#4-5-le-dispositif-financier-complet-cinq-niveaux">4.5 Le dispositif financier complet — cinq niveaux</a><a class="n2" href="#4-6-r-glages-de-fiabilit">4.6 Réglages de fiabilité</a><a class="n2" href="#4-7-le-garde-fou-de-contexte-ce-qui-a-remplac-pipelines">4.7 Le garde-fou de contexte — ce qui a remplacé Pipelines</a><a class="n1" href="#section-5-s-curit-isolation-et-topologie-r-seau">Section 5 — Sécurité, isolation et topologie réseau</a><a class="n2" href="#5-1-le-mod-le-de-menace">5.1 Le modèle de menace</a><a class="n2" href="#5-2-acc-s-distant-zero-trust-tailscale">5.2 Accès distant Zero-Trust — Tailscale</a><a class="n2" href="#5-3-coexistence-avec-un-vpn-commercial-sortant">5.3 Coexistence avec un VPN commercial sortant</a><a class="n2" href="#5-4-restriction-des-coutes-r-seau">5.4 Restriction des écoutes réseau</a><a class="n2" href="#5-5-isolation-r-seau-des-conteneurs">5.5 Isolation réseau des conteneurs</a><a class="n2" href="#5-6-sandboxing-du-syst-me-de-fichiers-pour-les-agents">5.6 Sandboxing du système de fichiers pour les agents</a><a class="n2" href="#5-7-strat-gie-anti-explosion-des-journaux">5.7 Stratégie anti-explosion des journaux</a><a class="n2" href="#5-8-gestion-des-secrets">5.8 Gestion des secrets</a><a class="n1" href="#section-6-guide-de-mise-en-uvre-pas-pas">Section 6 — Guide de mise en œuvre pas à pas</a><a class="n2" href="#6-1-installation-automatique">6.1 Installation automatique</a><a class="n2" href="#6-2-tape-1-paquets-syst-me">6.2 Étape 1 — Paquets système</a><a class="n2" href="#6-3-tape-2-plafond-m-moire-metal">6.3 Étape 2 — Plafond mémoire Metal</a><a class="n2" href="#6-4-tape-3-environnements-python">6.4 Étape 3 — Environnements Python</a><a class="n2" href="#6-5-tape-4-secrets-et-configuration">6.5 Étape 4 — Secrets et configuration</a><a class="n2" href="#6-6-tape-5-colima-et-les-conteneurs">6.6 Étape 5 — Colima et les conteneurs</a><a class="n2" href="#6-7-tape-6-moteurs-natifs">6.7 Étape 6 — Moteurs natifs</a><a class="n2" href="#6-8-tape-7-launchd">6.8 Étape 7 — launchd</a><a class="n2" href="#6-9-tape-8-rotation-des-journaux">6.9 Étape 8 — Rotation des journaux</a><a class="n2" href="#6-10-tape-9-mod-les-et-cl-s">6.10 Étape 9 — Modèles et clés</a><a class="n2" href="#6-11-v-rification-finale">6.11 Vérification finale</a><a class="n1" href="#section-7-outil-d-administration-centralis">Section 7 — Outil d&#x27;administration centralisé</a><a class="n2" href="#7-1-pourquoi-cet-outil-existe">7.1 Pourquoi cet outil existe</a><a class="n2" href="#7-2-les-cinq-principes-de-conception">7.2 Les cinq principes de conception</a><a class="n2" href="#7-3-carte-des-commandes">7.3 Carte des commandes</a><a class="n2" href="#7-4-les-commandes-qui-font-la-diff-rence-au-quotidien">7.4 Les commandes qui font la différence au quotidien</a><a class="n2" href="#7-5-architecture-interne">7.5 Architecture interne</a><a class="n2" href="#7-6-qualit-du-code-et-comment-elle-est-v-rifi-e">7.6 Qualité du code — et comment elle est vérifiée</a><a class="n1" href="#section-8-sc-nario-b-librechat-la-place-d-open-webui">Section 8 — Scénario B : LibreChat à la place d&#x27;Open WebUI</a><a class="n2" href="#8-1-ce-qui-change-et-ce-qui-ne-change-pas">8.1 Ce qui change, et ce qui ne change pas</a><a class="n2" href="#8-2-pourquoi-on-voudrait-basculer">8.2 Pourquoi on voudrait basculer</a><a class="n2" href="#8-3-le-co-t-m-moire-chiffr">8.3 Le coût mémoire, chiffré</a><a class="n2" href="#8-4-mise-en-uvre">8.4 Mise en œuvre</a><a class="n2" href="#8-5-la-fa-ade-mcp-pourquoi-elle-ne-r-impl-mente-rien">8.5 La façade MCP — pourquoi elle ne réimplémente rien</a><a class="n2" href="#8-6-deux-pi-ges-v-rifi-s-plut-t-que-suppos-s">8.6 Deux pièges vérifiés plutôt que supposés</a><a class="n2" href="#8-7-tat-de-v-rification-ce-qui-est-prouv-et-ce-qui-ne-l-est-pas">8.7 État de vérification — ce qui est éprouvé et ce qui ne l&#x27;est pas</a><a class="n2" href="#8-8-ce-que-la-superposition-ne-d-ploie-pas">8.8 Ce que la superposition ne déploie pas</a><a class="n2" href="#annexe-a-aide-m-moire">Annexe A — Aide-mémoire</a><a class="n2" href="#annexe-b-r-solution-des-pannes-courantes">Annexe B — Résolution des pannes courantes</a><a class="n2" href="#sources">Sources</a><a class="n1" href="#adr">Les six décisions d’architecture</a><a class="n1" href="#adr-001-sort-d-open-webui-pipelines-dans-la-stack-ai-stack">ADR-001 — Sort d&#x27;Open WebUI Pipelines dans la stack ai-stack</a><a class="n2" href="#contexte">Contexte</a><a class="n2" href="#ce-que-fait-r-ellement-le-filtre-fonction-par-fonction">Ce que fait réellement le filtre, fonction par fonction</a><a class="n2" href="#d-cision-propos-e">Décision proposée</a><a class="n2" href="#options-consid-r-es">Options considérées</a><a class="n2" href="#arbitrage">Arbitrage</a><a class="n2" href="#cons-quences">Conséquences</a><a class="n2" href="#actions">Actions</a><a class="n2" href="#ce-que-l-application-a-fait-appara-tre-en-plus">Ce que l&#x27;application a fait apparaître en plus</a><a class="n1" href="#adr-002-ouverture-de-la-stack-neuf-fournisseurs-cloud">ADR-002 — Ouverture de la stack à neuf fournisseurs cloud</a><a class="n2" href="#contexte-2">Contexte</a><a class="n2" href="#d-cision">Décision</a><a class="n2" href="#cons-quences-2">Conséquences</a><a class="n2" href="#v-rifier-sur-la-machine-r-elle">À vérifier sur la machine réelle</a><a class="n1" href="#adr-003-colima-ne-remappe-pas-les-uid-cons-quences-sur-les-montages-li-s">ADR-003 — Colima ne remappe pas les UID : conséquences sur les montages liés</a><a class="n2" href="#contexte-3">Contexte</a><a class="n2" href="#pourquoi-ce-n-est-pas-un-simple-probl-me-de-droits">Pourquoi ce n&#x27;est pas un simple problème de droits</a><a class="n2" href="#options-examin-es">Options examinées</a><a class="n2" href="#d-cision-2">Décision</a><a class="n2" href="#cons-quences-3">Conséquences</a><a class="n1" href="#adr-004-n8n-1-x-l-authentification-basique-n-existe-plus">ADR-004 — n8n 1.x : l&#x27;authentification basique n&#x27;existe plus</a><a class="n2" href="#contexte-4">Contexte</a><a class="n2" href="#ce-que-cela-produisait">Ce que cela produisait</a><a class="n2" href="#d-cision-3">Décision</a><a class="n2" href="#cons-quences-4">Conséquences</a><a class="n1" href="#adr-005-tout-contr-le-doit-pouvoir-chouer">ADR-005 — Tout contrôle doit pouvoir échouer</a><a class="n2" href="#contexte-5">Contexte</a><a class="n2" href="#inventaire-sc-nario-a-les-vingt-et-un-d-origine">Inventaire — scénario A (les vingt et un d&#x27;origine)</a><a class="n2" href="#inventaire-sc-nario-b-2026-09-03">Inventaire — scénario B (2026-09-03)</a><a class="n2" href="#d-cision-4">Décision</a><a class="n2" href="#mise-en-uvre">Mise en œuvre</a><a class="n2" href="#cons-quences-5">Conséquences</a><a class="n1" href="#adr-006-sc-nario-b-librechat-consomme-le-bus-pas-son-propre-rag">ADR-006 — Scénario B : LibreChat consomme le bus, pas son propre RAG</a><a class="n2" href="#contexte-6">Contexte</a><a class="n2" href="#options-examin-es-2">Options examinées</a><a class="n2" href="#d-cision-5">Décision</a><a class="n2" href="#ce-que-cette-d-cision-co-te-sans-le-minimiser">Ce que cette décision coûte, sans le minimiser</a><a class="n2" href="#le-co-t-m-moire-chiffr">Le coût mémoire, chiffré</a><a class="n2" href="#trois-d-cisions-de-mise-en-uvre-qui-m-ritent-d-tre-crites">Trois décisions de mise en œuvre qui méritent d&#x27;être écrites</a><a class="n2" href="#tat-de-v-rification-ce-qui-a-t-prouv-et-o">État de vérification — ce qui a été éprouvé, et où</a><a class="n2" href="#cons-quences-6">Conséquences</a>
+      <a class="n1" href="#stack-ia-locale-mac-mini-m4-pro-64-go">Stack IA locale — Mac Mini M4 Pro 64 Go</a><a class="n2" href="#les-six-principes-qui-gouvernent-toute-l-architecture">Les six principes qui gouvernent toute l&#x27;architecture</a><a class="n1" href="#section-1-vue-d-ensemble-inventaire-arborescence-et-diagrammes">Section 1 — Vue d&#x27;ensemble, inventaire, arborescence et diagrammes</a><a class="n2" href="#1-1-inventaire-complet-des-composants">1.1 Inventaire complet des composants</a><a class="n2" href="#1-2-inventaire-par-stack-technique">1.2 Inventaire par stack technique</a><a class="n2" href="#1-3-arborescence-compl-te">1.3 Arborescence complète</a><a class="n2" href="#1-4-sch-ma-r-seau-quatre-couches-et-le-bus-transverse">1.4 Schéma réseau — quatre couches et le bus transverse</a><a class="n1" href="#section-2-moteurs-de-conteneurs-et-matrice-de-d-ploiement">Section 2 — Moteurs de conteneurs et matrice de déploiement</a><a class="n2" href="#2-1-pourquoi-docker-desktop-est-cart">2.1 Pourquoi Docker Desktop est écarté</a><a class="n2" href="#2-2-comparatif-des-alternatives-libres-sur-apple-silicon">2.2 Comparatif des alternatives libres sur Apple Silicon</a><a class="n2" href="#2-3-matrice-de-d-ploiement-bare-metal-ou-conteneur">2.3 Matrice de déploiement — bare-metal ou conteneur</a><a class="n2" href="#2-4-le-franchissement-vm-h-te-le-point-de-friction">2.4 Le franchissement VM → hôte : le point de friction</a><a class="n2" href="#2-5-strat-gie-serverless-local-z-ro-gaspillage-de-ram">2.5 Stratégie « serverless local » — zéro gaspillage de RAM</a><a class="n2" href="#2-6-dimensionnement-des-mod-les">2.6 Dimensionnement des modèles</a><a class="n1" href="#section-3-capacit-s-transverses-documents-images-audio-fichiers">Section 3 — Capacités transverses : documents, images, audio, fichiers</a><a class="n2" href="#3-1-le-probl-me-une-capacit-prisonni-re-de-l-outil-qui-l-h-berge">3.1 Le problème : une capacité prisonnière de l&#x27;outil qui l&#x27;héberge</a><a class="n2" href="#3-2-la-r-ponse-le-bus-de-capacit-s-ai-bus">3.2 La réponse : le bus de capacités (ai-bus)</a><a class="n2" href="#3-3-les-quatre-modalit-s-moteur-par-moteur">3.3 Les quatre modalités, moteur par moteur</a><a class="n2" href="#3-4-l-audio-dans-les-deux-sens-dans-un-seul-processus">3.4 L&#x27;audio dans les deux sens, dans un seul processus</a><a class="n2" href="#3-5-l-image-g-n-rative-comfyui-derri-re-une-api-stable">3.5 L&#x27;image générative : ComfyUI derrière une API stable</a><a class="n2" href="#3-6-les-fichiers-le-bac-sable-comme-espace-d-change">3.6 Les fichiers : le bac à sable comme espace d&#x27;échange</a><a class="n2" href="#3-7-croiser-les-ensembles-quatre-cha-nes-de-bout-en-bout">3.7 ⭐ Croiser les ensembles — quatre chaînes de bout en bout</a><a class="n2" href="#3-8-le-corpus-documentaire-deux-interfaces-deux-besoins">3.8 Le corpus documentaire — deux interfaces, deux besoins</a><a class="n2" href="#3-9-architecture-interne-d-anythingllm-et-le-port-8888">3.9 Architecture interne d&#x27;AnythingLLM — et le port 8888</a><a class="n2" href="#3-10-qdrant-plut-t-que-chroma-quatre-raisons-mesurables">3.10 Qdrant plutôt que Chroma — quatre raisons mesurables</a><a class="n2" href="#3-11-le-pipeline-rag-complet">3.11 Le pipeline RAG complet</a><a class="n2" href="#3-12-strat-gie-d-embeddings">3.12 Stratégie d&#x27;embeddings</a><a class="n2" href="#3-13-reranking-sur-metal-mise-en-uvre">3.13 Reranking sur Metal — mise en œuvre</a><a class="n2" href="#3-14-r-glages-recommand-s-par-type-de-corpus">3.14 Réglages recommandés par type de corpus</a><a class="n1" href="#section-4-configuration-litellm-et-garde-fou-financier">Section 4 — Configuration LiteLLM et garde-fou financier</a><a class="n2" href="#4-1-le-principe-des-alias-fonctionnels">4.1 Le principe des alias fonctionnels</a><a class="n2" href="#4-2-le-cloud-n-est-pas-un-secours-c-est-la-seconde-voie">4.2 Le cloud n&#x27;est pas un secours : c&#x27;est la seconde voie</a><a class="n2" href="#4-3-le-plafond-est-pilot-par-le-client">4.3 Le plafond est piloté par le client</a><a class="n2" href="#4-4-les-cha-nes-de-repli-de-panne-sym-triques">4.4 Les chaînes de repli de panne — symétriques</a><a class="n2" href="#4-5-le-dispositif-financier-complet-cinq-niveaux">4.5 Le dispositif financier complet — cinq niveaux</a><a class="n2" href="#4-6-r-glages-de-fiabilit">4.6 Réglages de fiabilité</a><a class="n2" href="#4-7-le-garde-fou-de-contexte-ce-qui-a-remplac-pipelines">4.7 Le garde-fou de contexte — ce qui a remplacé Pipelines</a><a class="n1" href="#section-5-s-curit-isolation-et-topologie-r-seau">Section 5 — Sécurité, isolation et topologie réseau</a><a class="n2" href="#5-1-le-mod-le-de-menace">5.1 Le modèle de menace</a><a class="n2" href="#5-2-acc-s-distant-zero-trust-tailscale">5.2 Accès distant Zero-Trust — Tailscale</a><a class="n2" href="#5-3-coexistence-avec-un-vpn-commercial-sortant">5.3 Coexistence avec un VPN commercial sortant</a><a class="n2" href="#5-4-restriction-des-coutes-r-seau">5.4 Restriction des écoutes réseau</a><a class="n2" href="#5-5-isolation-r-seau-des-conteneurs">5.5 Isolation réseau des conteneurs</a><a class="n2" href="#5-6-sandboxing-du-syst-me-de-fichiers-pour-les-agents">5.6 Sandboxing du système de fichiers pour les agents</a><a class="n2" href="#5-7-strat-gie-anti-explosion-des-journaux">5.7 Stratégie anti-explosion des journaux</a><a class="n2" href="#5-8-gestion-des-secrets">5.8 Gestion des secrets</a><a class="n2" href="#5-9-cha-ne-d-approvisionnement-ce-que-l-on-installe-exactement">5.9 Chaîne d&#x27;approvisionnement — ce que l&#x27;on installe, exactement</a><a class="n1" href="#section-6-guide-de-mise-en-uvre-pas-pas">Section 6 — Guide de mise en œuvre pas à pas</a><a class="n2" href="#6-1-installation-automatique">6.1 Installation automatique</a><a class="n2" href="#6-2-tape-1-paquets-syst-me">6.2 Étape 1 — Paquets système</a><a class="n2" href="#6-3-tape-2-plafond-m-moire-metal">6.3 Étape 2 — Plafond mémoire Metal</a><a class="n2" href="#6-4-tape-3-environnements-python">6.4 Étape 3 — Environnements Python</a><a class="n2" href="#6-5-tape-4-secrets-et-configuration">6.5 Étape 4 — Secrets et configuration</a><a class="n2" href="#6-6-tape-5-colima-et-les-conteneurs">6.6 Étape 5 — Colima et les conteneurs</a><a class="n2" href="#6-7-tape-6-moteurs-natifs">6.7 Étape 6 — Moteurs natifs</a><a class="n2" href="#6-8-tape-7-launchd">6.8 Étape 7 — launchd</a><a class="n2" href="#6-9-tape-8-rotation-des-journaux">6.9 Étape 8 — Rotation des journaux</a><a class="n2" href="#6-10-tape-9-mod-les-et-cl-s">6.10 Étape 9 — Modèles et clés</a><a class="n2" href="#6-11-v-rification-finale">6.11 Vérification finale</a><a class="n1" href="#section-7-outil-d-administration-centralis">Section 7 — Outil d&#x27;administration centralisé</a><a class="n2" href="#7-1-pourquoi-cet-outil-existe">7.1 Pourquoi cet outil existe</a><a class="n2" href="#7-2-les-cinq-principes-de-conception">7.2 Les cinq principes de conception</a><a class="n2" href="#7-3-carte-des-commandes">7.3 Carte des commandes</a><a class="n2" href="#7-4-les-commandes-qui-font-la-diff-rence-au-quotidien">7.4 Les commandes qui font la différence au quotidien</a><a class="n2" href="#7-5-architecture-interne">7.5 Architecture interne</a><a class="n2" href="#7-6-qualit-du-code-et-comment-elle-est-v-rifi-e">7.6 Qualité du code — et comment elle est vérifiée</a><a class="n2" href="#7-7-tests-automatiques-la-suite-qui-tourne-sans-mac">7.7 Tests automatiques — la suite qui tourne sans Mac</a><a class="n1" href="#section-8-sc-nario-b-librechat-la-place-d-open-webui">Section 8 — Scénario B : LibreChat à la place d&#x27;Open WebUI</a><a class="n2" href="#8-1-ce-qui-change-et-ce-qui-ne-change-pas">8.1 Ce qui change, et ce qui ne change pas</a><a class="n2" href="#8-2-pourquoi-on-voudrait-basculer">8.2 Pourquoi on voudrait basculer</a><a class="n2" href="#8-3-le-co-t-m-moire-chiffr">8.3 Le coût mémoire, chiffré</a><a class="n2" href="#8-4-mise-en-uvre">8.4 Mise en œuvre</a><a class="n2" href="#8-5-la-fa-ade-mcp-pourquoi-elle-ne-r-impl-mente-rien">8.5 La façade MCP — pourquoi elle ne réimplémente rien</a><a class="n2" href="#8-6-deux-pi-ges-v-rifi-s-plut-t-que-suppos-s">8.6 Deux pièges vérifiés plutôt que supposés</a><a class="n2" href="#8-7-tat-de-v-rification-ce-qui-est-prouv-et-ce-qui-ne-l-est-pas">8.7 État de vérification — ce qui est éprouvé et ce qui ne l&#x27;est pas</a><a class="n2" href="#8-8-ce-que-la-superposition-ne-d-ploie-pas">8.8 Ce que la superposition ne déploie pas</a><a class="n2" href="#annexe-a-aide-m-moire">Annexe A — Aide-mémoire</a><a class="n2" href="#annexe-b-r-solution-des-pannes-courantes">Annexe B — Résolution des pannes courantes</a><a class="n2" href="#sources">Sources</a><a class="n1" href="#adr">Les dix décisions d’architecture</a><a class="n1" href="#adr-001-sort-d-open-webui-pipelines-dans-la-stack-ai-stack">ADR-001 — Sort d&#x27;Open WebUI Pipelines dans la stack ai-stack</a><a class="n2" href="#contexte">Contexte</a><a class="n2" href="#ce-que-fait-r-ellement-le-filtre-fonction-par-fonction">Ce que fait réellement le filtre, fonction par fonction</a><a class="n2" href="#d-cision-propos-e">Décision proposée</a><a class="n2" href="#options-consid-r-es">Options considérées</a><a class="n2" href="#arbitrage">Arbitrage</a><a class="n2" href="#cons-quences">Conséquences</a><a class="n2" href="#actions">Actions</a><a class="n2" href="#ce-que-l-application-a-fait-appara-tre-en-plus">Ce que l&#x27;application a fait apparaître en plus</a><a class="n1" href="#adr-002-ouverture-de-la-stack-neuf-fournisseurs-cloud">ADR-002 — Ouverture de la stack à neuf fournisseurs cloud</a><a class="n2" href="#contexte-2">Contexte</a><a class="n2" href="#d-cision">Décision</a><a class="n2" href="#cons-quences-2">Conséquences</a><a class="n2" href="#v-rifier-sur-la-machine-r-elle">À vérifier sur la machine réelle</a><a class="n1" href="#adr-003-colima-ne-remappe-pas-les-uid-cons-quences-sur-les-montages-li-s">ADR-003 — Colima ne remappe pas les UID : conséquences sur les montages liés</a><a class="n2" href="#contexte-3">Contexte</a><a class="n2" href="#pourquoi-ce-n-est-pas-un-simple-probl-me-de-droits">Pourquoi ce n&#x27;est pas un simple problème de droits</a><a class="n2" href="#options-examin-es">Options examinées</a><a class="n2" href="#d-cision-2">Décision</a><a class="n2" href="#cons-quences-3">Conséquences</a><a class="n1" href="#adr-004-n8n-1-x-l-authentification-basique-n-existe-plus">ADR-004 — n8n 1.x : l&#x27;authentification basique n&#x27;existe plus</a><a class="n2" href="#contexte-4">Contexte</a><a class="n2" href="#ce-que-cela-produisait">Ce que cela produisait</a><a class="n2" href="#d-cision-3">Décision</a><a class="n2" href="#cons-quences-4">Conséquences</a><a class="n1" href="#adr-005-tout-contr-le-doit-pouvoir-chouer">ADR-005 — Tout contrôle doit pouvoir échouer</a><a class="n2" href="#contexte-5">Contexte</a><a class="n2" href="#inventaire-sc-nario-a-les-vingt-et-un-d-origine">Inventaire — scénario A (les vingt et un d&#x27;origine)</a><a class="n2" href="#inventaire-sc-nario-b-2026-09-03">Inventaire — scénario B (2026-09-03)</a><a class="n2" href="#d-cision-4">Décision</a><a class="n2" href="#mise-en-uvre">Mise en œuvre</a><a class="n2" href="#cons-quences-5">Conséquences</a><a class="n1" href="#adr-006-sc-nario-b-librechat-consomme-le-bus-pas-son-propre-rag">ADR-006 — Scénario B : LibreChat consomme le bus, pas son propre RAG</a><a class="n2" href="#contexte-6">Contexte</a><a class="n2" href="#options-examin-es-2">Options examinées</a><a class="n2" href="#d-cision-5">Décision</a><a class="n2" href="#ce-que-cette-d-cision-co-te-sans-le-minimiser">Ce que cette décision coûte, sans le minimiser</a><a class="n2" href="#le-co-t-m-moire-chiffr">Le coût mémoire, chiffré</a><a class="n2" href="#trois-d-cisions-de-mise-en-uvre-qui-m-ritent-d-tre-crites">Trois décisions de mise en œuvre qui méritent d&#x27;être écrites</a><a class="n2" href="#tat-de-v-rification-ce-qui-a-t-prouv-et-o">État de vérification — ce qui a été éprouvé, et où</a><a class="n2" href="#cons-quences-6">Conséquences</a><a class="n1" href="#adr-007-cha-ne-d-approvisionnement-verrous-empreintes-et-d-lai-de-carence">ADR-007 : Chaîne d&#x27;approvisionnement — verrous, empreintes et délai de carence</a><a class="n2" href="#contexte-7">Contexte</a><a class="n2" href="#d-cision-6">Décision</a><a class="n2" href="#options-envisag-es">Options envisagées</a><a class="n2" href="#analyse-des-compromis">Analyse des compromis</a><a class="n2" href="#cons-quences-7">Conséquences</a><a class="n2" href="#actions-2">Actions</a><a class="n1" href="#adr-008-tests-automatiques-et-installation-simul-e">ADR-008 : Tests automatiques et installation simulée</a><a class="n2" href="#contexte-8">Contexte</a><a class="n2" href="#d-cision-7">Décision</a><a class="n2" href="#options-envisag-es-2">Options envisagées</a><a class="n2" href="#analyse-des-compromis-2">Analyse des compromis</a><a class="n2" href="#cons-quences-8">Conséquences</a><a class="n2" href="#actions-3">Actions</a><a class="n1" href="#adr-009-licences-inventaire-exact-redis-remplac-par-valkey">ADR-009 : Licences — inventaire exact, Redis remplacé par Valkey</a><a class="n2" href="#contexte-9">Contexte</a><a class="n2" href="#d-cision-8">Décision</a><a class="n2" href="#options-envisag-es-3">Options envisagées</a><a class="n2" href="#analyse-des-compromis-3">Analyse des compromis</a><a class="n2" href="#cons-quences-9">Conséquences</a><a class="n2" href="#actions-4">Actions</a><a class="n1" href="#adr-010-mont-es-de-version-majeures-de-la-v1-8">ADR-010 : Montées de version majeures de la v1.8</a><a class="n2" href="#contexte-10">Contexte</a><a class="n2" href="#d-cision-9">Décision</a><a class="n2" href="#options-envisag-es-4">Options envisagées</a><a class="n2" href="#analyse-des-compromis-4">Analyse des compromis</a><a class="n2" href="#cons-quences-10">Conséquences</a><a class="n2" href="#actions-5">Actions</a>
     </div>
   </nav>
 
   <main class="doc">
     <div class="banner">
       <strong>Cette page est générée depuis les fichiers de l’archive.</strong>
-      Elle rend <code>docs/ARCHITECTURE.md</code> et les six <code>docs/adr/*.md</code>
+      Elle rend <code>docs/ARCHITECTURE.md</code> et les dix <code>docs/adr/ADR-*.md</code>
       tels qu’ils sont livrés : elle ne peut pas annoncer autre chose que ce que
-      contient la livraison. Les fichiers eux-mêmes — archive, présentation,
-      schémas — se téléchargent depuis la conversation.
+      contient le dépôt. La présentation et les schémas sont à côté d’elle,
+      dans <code>livraison/</code>.
     </div>
     <h1 id="stack-ia-locale-mac-mini-m4-pro-64-go">Stack IA locale — Mac Mini M4 Pro 64 Go</h1>
-<p><strong>Architecture de référence — hybride bare-metal / conteneurs, Zero-Trust, 100 % open source</strong></p>
+<p><strong>Architecture de référence — hybride bare-metal / conteneurs, Zero-Trust, open source et sans abonnement</strong> (inventaire exact des licences : ADR-009)</p>
 <div class="scroll"><table>
 
 <tbody>
@@ -286,8 +295,8 @@ html { scroll-behavior: smooth; }
 <td><code>~/ai-stack/</code> — configuration, volumes, bases vectorielles, environnements Python, journaux et outil CLI</td>
 </tr>
 <tr>
-<td><strong>Licence de la pile</strong></td>
-<td>Apache 2.0 / MIT / BSD uniquement. <strong>Aucun composant sous licence commerciale.</strong></td>
+<td><strong>Licences de la pile</strong></td>
+<td>Open source (OSI) pour tout le cœur — Apache 2.0, MIT, BSD, AGPL (SearXNG), GPL (ComfyUI). <strong>Trois exceptions documentées</strong> : n8n (<em>Sustainable Use License</em>, « fair-code »), MongoDB (SSPL, scénario B seulement), Open WebUI (BSD-3 + clause de marque). <strong>Aucun abonnement exigé</strong> pour cet usage. Inventaire et arbitrage : <strong>ADR-009</strong>.</td>
 </tr>
 <tr>
 <td><strong>Portée fonctionnelle</strong></td>
@@ -295,7 +304,7 @@ html { scroll-behavior: smooth; }
 </tr>
 <tr>
 <td><strong>Version du document</strong></td>
-<td>1.7.0 — relecture intégrale des deux scénarios (A et B), 33 contrôles de cohérence</td>
+<td><strong>1.8.0</strong> — relecture et mise à jour intégrales : dépendances verrouillées par empreintes, 9 défauts silencieux corrigés, n8n 3, Valkey, modèles Qwen3.5/3.6, suite de tests automatiques (installation simulée comprise), 35 contrôles de cohérence. Journal : <code>CHANGELOG.md</code>.</td>
 </tr>
 </tbody>
 </table></div>
@@ -350,6 +359,26 @@ html { scroll-behavior: smooth; }
 <td><strong>006</strong></td>
 <td>Scénario B — LibreChat consomme le bus</td>
 <td>Pourquoi son pipeline RAG natif est refusé, et ce que cela coûte (§8)</td>
+</tr>
+<tr>
+<td><strong>007</strong></td>
+<td>Chaîne d'approvisionnement — verrous, empreintes, délai de carence</td>
+<td>LiteLLM compromis deux fois sur PyPI en 2026 ; comment la stack s'en protège désormais (§5.9)</td>
+</tr>
+<tr>
+<td><strong>008</strong></td>
+<td>Tests automatiques et installation simulée</td>
+<td>Prouver l'installation sans Mac neuf ; ce que la simulation prouve et ce qu'elle ne prouve pas (§7.7)</td>
+</tr>
+<tr>
+<td><strong>009</strong></td>
+<td>Licences — inventaire exact, Redis remplacé par Valkey</td>
+<td>La promesse « 100 % permissif » était fausse ; ce qui a été corrigé, ce qui est assumé</td>
+</tr>
+<tr>
+<td><strong>010</strong></td>
+<td>Montées de version majeures de la v1.8</td>
+<td>n8n 1 → 3, Qwen3 → Qwen3.5/3.6, Meilisearch : pourquoi maintenant, et le chemin de migration (§6.6, §2.6)</td>
 </tr>
 </tbody>
 </table></div>
@@ -482,12 +511,12 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 <td>État de LiteLLM : budgets, clés virtuelles, historique de dépense.</td>
 </tr>
 <tr>
-<td><strong>Redis</strong></td>
+<td><strong>Valkey</strong></td>
 <td><code>6379</code></td>
 <td>Conteneur</td>
 <td><code>127.0.0.1</code></td>
 <td>—</td>
-<td>Cache de réponses LiteLLM. Première défense budgétaire.</td>
+<td>Cache de réponses LiteLLM (protocole Redis, licence BSD-3 — remplace Redis depuis la v1.8, ADR-009). Première défense budgétaire.</td>
 </tr>
 <tr>
 <td><strong>n8n</strong></td>
@@ -567,8 +596,8 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 </tr>
 <tr>
 <td><strong>Bases de données</strong></td>
-<td>Qdrant, PostgreSQL, Redis</td>
-<td>Qdrant : index vectoriel du RAG. PostgreSQL : état financier de la passerelle. Redis : cache de réponses. Toutes trois conteneurisées, sur réseau interne.</td>
+<td>Qdrant, PostgreSQL, Valkey</td>
+<td>Qdrant : index vectoriel du RAG. PostgreSQL : état financier de la passerelle. Valkey : cache de réponses. Toutes trois conteneurisées, sur réseau interne.</td>
 </tr>
 <tr>
 <td><strong>Orchestration</strong></td>
@@ -611,6 +640,10 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 │       └── common.sh                       bibliothèque Bash : logs, PID, sondes réseau
 │
 ├── conf/                                ← CONFIGURATIONS — versionnable, sauvegardé
+│   ├── python/                          ★ dépendances des 5 venvs (v1.8, ADR-007)
+│   │   ├── &lt;venv&gt;.in                       ce que l'on veut — seul fichier édité
+│   │   ├── &lt;venv&gt;.lock.txt                 versions exactes + empreintes SHA-256
+│   │   └── comfyui-upstream-&lt;tag&gt;.txt      requirements.txt de l'étiquette ComfyUI
 │   ├── litellm/
 │   │   ├── config.yaml                  ★ routage, replis, budgets, clés virtuelles
 │   │   └── hooks/
@@ -641,7 +674,8 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 │   └── ai-bus/                          ★ BUS DE CAPACITÉS — le décloisonneur (§3.2)
 │       ├── app.py                          9 routes : RAG, image, audio, fichiers, web
 │       ├── Dockerfile                       image construite à la volée par compose
-│       └── requirements.txt                 fastapi, httpx, pydantic — rien d'autre
+│       ├── requirements.in                  fastapi, httpx, pydantic — rien d'autre
+│       └── requirements.lock.txt            versions exactes + empreintes SHA-256 (ADR-007)
 │
 ├── data/                                ← VOLUMES PERSISTANTS (bind mounts, pas de volumes nommés)
 │   ├── ollama/models/                      ⛔ EXCLU des sauvegardes — retéléchargeable, ~100–400 Go
@@ -655,7 +689,7 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 │   │   └── hotdir/                         dépôt à chaud : tout fichier ici est ingéré
 │   ├── n8n/                             ✔ SAUVEGARDÉ — workflows et credentials chiffrés
 │   ├── postgres/                        ✔ SAUVEGARDÉ — budgets, clés, dépense
-│   ├── redis/                              cache, jetable par nature
+│   ├── valkey/                             cache, jetable par nature
 │   └── comfyui/
 │       ├── src/                            dépôt git ComfyUI (reclonable)
 │       ├── models/                      ⛔ EXCLU — checkpoints de diffusion
@@ -674,7 +708,8 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 ├── scripts/                             ← INSTALLATION ET DÉMARRAGE
 │   ├── 00-bootstrap.sh                     installation complète en 11 étapes
 │   ├── 10-install-brew-packages.sh         paquets système, chacun justifié
-│   ├── 20-setup-python-venvs.sh            5 venvs isolés + clonage ComfyUI
+│   ├── 20-setup-python-venvs.sh            5 venvs depuis leurs verrous + ComfyUI épinglé
+│   ├── lock-deps.sh                     ★ recalcule les verrous (délai de carence 7 j)
 │   ├── 30-setup-launchd.sh                 substitution + bootstrap des plists
 │   ├── 40-setup-logrotate.sh               newsyslog + vérification des log-opts
 │   ├── start-ollama.sh                     ⚡ bare-metal
@@ -687,8 +722,15 @@ Une stack multi-usage se juge à ce qu'elle sait <strong>croiser</strong>. Trans
 │   ├── host-bridge-relay.sh                relais socat de secours conteneurs→hôte
 │   └── backup.sh                           sauvegarde sélective + pg_dump
 │
+├── tests/                               ← SUITE DE TESTS AUTOMATIQUES (v1.8, ADR-008)
+│   ├── run.sh                              lanceur unique : ai-manager.sh test
+│   ├── unit/                               bus de capacités, façade MCP (pytest)
+│   ├── integration/                        config.yaml contre la vraie bibliothèque LiteLLM
+│   ├── install/                            installation rejouée dans un macOS simulé
+│   └── requirements.lock.txt               versions des verrous de la stack, empreintes
+│
 ├── venvs/                               ← ENVIRONNEMENTS PYTHON ISOLÉS (5, volontairement)
-│   ├── litellm/                            fastapi, prisma, redis
+│   ├── litellm/                            litellm[proxy], prisma, client redis (pour Valkey)
 │   ├── mlx/                                mlx, mlx-lm
 │   ├── audio/                              mlx-audio (mlx + torch audio) — séparé de mlx/
 │   │                                       car ses dépendances entrent en conflit
@@ -855,7 +897,7 @@ mauvais document).</p>
         │            │ 1. clé autorisée pour ce modèle ?      → sinon 401│     │
         │            │ 2. enveloppe du client sur CE modèle ? → sinon    │     │
         │            │    budget_fallbacks → équivalent local           │     │
-        │            │ 3. réponse identique en cache Redis ?  → 0 appel  │     │
+        │            │ 3. réponse identique en cache Valkey ? → 0 appel  │     │
         │            │ 4. contexte tient dans la fenêtre ?               │     │
         │            │ 5. backend vivant ?                               │     │
         │            └──────────────────────────────────────────────────┘     │
@@ -897,7 +939,7 @@ mauvais document).</p>
   └──────┬───────┘ └──────┬───────┘ └──────┬───────┘   └────┬─────┘ └────┬─────┘
          │                │                │                │            │
   ┌──────┴───────┐ ┌──────┴───────┐        │                │       ┌────┴─────┐
-  │  mlx-audio   │ │   ComfyUI    │        │                │       │  Redis   │
+  │  mlx-audio   │ │   ComfyUI    │        │                │       │  Valkey  │
   │    :8083     │ │    :8188     │        │                │       │  :6379   │
   │              │ │              │        │                │       │  cache   │
   │ ⭐ STT + TTS  │ │ ⭐ diffusion  │        │                │       └──────────┘
@@ -1166,7 +1208,7 @@ mauvais document).</p>
 <td>Binaire Rust, aucun besoin GPU. Isolé sur réseau <code>internal: true</code>.</td>
 </tr>
 <tr>
-<td><strong>PostgreSQL / Redis</strong></td>
+<td><strong>PostgreSQL / Valkey</strong></td>
 <td>📦 Conteneur</td>
 <td>Bases standard. Conteneuriser évite de polluer macOS avec des services système.</td>
 </tr>
@@ -1496,6 +1538,70 @@ ai-manager.sh stop n8n            # le retire
 </tbody>
 </table></div>
 <p>Le traitement du prompt (<em>prefill</em>), lui, est <strong>limité par le calcul</strong> : comptez 200 à 600 j/s selon la taille du modèle. Un prompt de 10 000 jetons prend donc 15 à 50 secondes avant le premier mot — d'où l'importance du reranking (§3), qui réduit drastiquement le volume injecté.</p>
+<h3 id="le-catalogue-v1-8-qwen3-5-et-qwen3-6">Le catalogue v1.8 — Qwen3.5 et Qwen3.6</h3>
+<p>Les tables ci-dessus raisonnent par taille et valent pour toute famille. Le catalogue livré a changé en v1.8 (ADR-010) : <strong>Qwen3.5</strong> (février 2026) et <strong>Qwen3.6</strong>, sous Apache 2.0, toutes vérifiées sur la bibliothèque Ollama le 12 décembre 2026. Deux propriétés de ces familles changent le dimensionnement :</p>
+<ul>
+<li><strong>Toutes sont multimodales</strong> (texte + image). La voie <code>local-vision</code> n'exige plus de modèle à part : elle réutilise celui de <code>local-chat</code>, déjà chargé — <strong>0 Go de plus, aucun rechargement</strong>. Avec <code>OLLAMA_MAX_LOADED_MODELS=1</code>, c'est un changement d'expérience autant que de mémoire : passer d'une question à une capture d'écran ne décharge plus rien.</li>
+<li><strong>Leur attention est hybride</strong> : une couche sur quatre seulement conserve un cache clés/valeurs. À fenêtre égale, le KV cache pèse <strong>environ quatre fois moins</strong> que dans la table ci-dessus. <code>ai-manager.sh context</code> applique ce facteur (fonction <code>ais_kv_family_factor</code>) ; sans lui, il dissuaderait d'élargir une fenêtre qui ne coûte presque rien.</li>
+</ul>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Alias</th>
+<th>Modèle Ollama</th>
+<th>Poids (Q4_K_M)</th>
+<th>KV 32k (q8_0)</th>
+<th>Notes</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>local-fast</code></td>
+<td><code>qwen3.5:4b</code></td>
+<td>3,4 Go</td>
+<td>~0,3 Go</td>
+<td>réflexe</td>
+</tr>
+<tr>
+<td><code>local-chat</code></td>
+<td><code>qwen3.5:9b</code></td>
+<td>6,6 Go</td>
+<td>~0,6 Go</td>
+<td><strong>défaut</strong> — plus léger que l'ancien 14B, plus récent</td>
+</tr>
+<tr>
+<td><code>local-vision</code></td>
+<td><code>qwen3.5:9b</code></td>
+<td><strong>0 Go de plus</strong></td>
+<td>—</td>
+<td>même modèle que <code>local-chat</code></td>
+</tr>
+<tr>
+<td><code>local-smart</code></td>
+<td><code>qwen3.6:27b</code></td>
+<td>17 Go</td>
+<td>~0,9 Go</td>
+<td>dense, le plus capable des locaux</td>
+</tr>
+<tr>
+<td><code>local-moe</code></td>
+<td><code>qwen3.6:35b-a3b</code></td>
+<td>24 Go</td>
+<td>~0,9 Go</td>
+<td>⭐ 3 milliards de paramètres actifs</td>
+</tr>
+<tr>
+<td><code>local-code</code></td>
+<td><code>qwen3.6:27b-coding</code></td>
+<td>18 Go</td>
+<td>~0,9 Go</td>
+<td>variante « coding » avec décodage spéculatif</td>
+</tr>
+</tbody>
+</table></div>
+<blockquote>
+<p><strong>Ollama 0.30 au minimum.</strong> Ces familles exigent un Ollama récent ; <code>start-ollama.sh</code> avertit si le binaire est plus ancien que <code>OLLAMA_MIN_VERSION</code>.</p>
+</blockquote>
 <h3 id="attribution-recommand-e-pour-une-stack-polyvalente">Attribution recommandée pour une stack polyvalente</h3>
 <div class="scroll"><table>
 <thead>
@@ -1515,33 +1621,33 @@ ai-manager.sh stop n8n            # le retire
 </tr>
 <tr>
 <td><code>local-chat</code></td>
-<td>14B</td>
+<td>9B multimodal</td>
 <td>Q4</td>
-<td><strong>Défaut</strong>. Conversation, RAG, synthèse</td>
+<td><strong>Défaut</strong>. Conversation, RAG, synthèse, images</td>
 </tr>
 <tr>
 <td><code>local-moe</code></td>
-<td>30B-A3B</td>
+<td>35B-A3B</td>
 <td>Q4</td>
 <td>⭐ Meilleur compromis qualité/vitesse de la table</td>
 </tr>
 <tr>
 <td><code>local-smart</code></td>
-<td>32B</td>
+<td>27B dense</td>
 <td>Q4</td>
 <td>Raisonnement lourd, sollicité explicitement</td>
 </tr>
 <tr>
 <td><code>local-code</code></td>
-<td>14B code</td>
+<td>27B « coding »</td>
 <td>Q4</td>
 <td>Complétion, refactoring, revue</td>
 </tr>
 <tr>
 <td><code>local-vision</code></td>
-<td>7B VL</td>
+<td>= <code>local-chat</code></td>
 <td>Q4</td>
-<td>Captures d'écran, schémas, OCR</td>
+<td>Captures d'écran, schémas, OCR — sans modèle supplémentaire</td>
 </tr>
 <tr>
 <td><code>local-embed</code></td>
@@ -2292,7 +2398,7 @@ QDRANT__SERVICE__ENABLE_STATIC_CONTENT: &quot;false&quot;             # pas d'UI
 <p>Aucun client ne connaît le nom d'un modèle réel. Ils ne manipulent que des <strong>alias fonctionnels</strong> :</p>
 <div class="scroll pre"><pre><code>    CLIENT                    LITELLM                     BACKEND RÉEL
   ────────────              ───────────                 ───────────────
-  &quot;local-chat&quot;     ──────▶  alias public       ──────▶  ollama_chat/qwen3:14b
+  &quot;local-chat&quot;     ──────▶  alias public       ──────▶  ollama_chat/qwen3.5:9b
   &quot;local-embed&quot;    ──────▶  alias public       ──────▶  ollama/bge-m3
   &quot;local-stt&quot;      ──────▶  alias public       ──────▶  mlx-audio /transcriptions
   &quot;local-tts&quot;      ──────▶  alias public       ──────▶  mlx-audio /speech
@@ -2320,7 +2426,7 @@ QDRANT__SERVICE__ENABLE_STATIC_CONTENT: &quot;false&quot;             # pas d'UI
 </code></pre></div>
 <p><strong>Pourquoi un poids de 1 sur le second fournisseur plutôt que 0 ?</strong> Parce qu'une voie de secours qu'on n'exerce jamais est une voie dont on découvre la panne le jour où on en a besoin : clé expirée, quota épuisé, compte suspendu. Un appel sur dix suffit à le détecter immédiatement, pour une fraction négligeable de la facture. C'est le même raisonnement qu'un groupe électrogène qu'on fait tourner une fois par mois.</p>
 <p><strong>Le bénéfice est concret.</strong> Changer le modèle de conversation par défaut se fait en éditant <strong>une ligne</strong> de <code>.env</code> :</p>
-<div class="scroll pre"><pre><code class="language-bash">OLLAMA_MODEL_CHAT=&quot;qwen3:14b&quot;     →     OLLAMA_MODEL_CHAT=&quot;mistral-small:24b&quot;
+<div class="scroll pre"><pre><code class="language-bash">OLLAMA_MODEL_CHAT=&quot;qwen3.5:9b&quot;    →     OLLAMA_MODEL_CHAT=&quot;qwen3.5:27b&quot;
 ai-manager.sh restart litellm
 </code></pre></div>
 <p>Open WebUI, AnythingLLM, n8n et les agents suivent instantanément. Sans alias, il faudrait modifier quatre configurations et redémarrer quatre services.</p>
@@ -2410,7 +2516,10 @@ ai-manager.sh restart litellm
 <p>Le principe n°5 (« une seule source de vérité ») veut que rien ne soit codé en dur. Les prix des fournisseurs cloud sont la seule exception de tout le projet. Elle est délibérée, et la ligne de raisonnement est la suivante.</p>
 <p><strong>Ce que fait LiteLLM quand il ne connaît pas le prix d'un modèle : il n'échoue pas. Il enregistre la dépense à zéro.</strong></p>
 <p>Les conséquences s'enchaînent en silence : l'enveloppe du client ne descend jamais → <code>budget_fallbacks</code> ne se déclenche jamais → le garde-fou global n'est jamais atteint → <code>ai-manager.sh budget</code> affiche 0,00 $ pendant que le fournisseur facture. <strong>Un modèle sans prix déclaré est un modèle à budget illimité, et rien ne le signale.</strong> C'est le seul chemin, dans cette architecture, vers une dépense non maîtrisée.</p>
-<p>Il faut donc déclarer le prix de tout déploiement dont LiteLLM ne connaît pas la grille — c'est-à-dire tous, sauf OpenRouter.</p>
+<p>Il faut donc déclarer le prix de tout déploiement qui ne rapporte pas lui-même son coût — c'est-à-dire tous, sauf OpenRouter.</p>
+<blockquote>
+<p><strong>Correction v1.8 — pourquoi OpenRouter fait exception.</strong> Jusqu'en v1.7, cette page affirmait que « LiteLLM connaît la grille d'OpenRouter ». C'est faux : la grille embarquée de LiteLLM 1.112 ne contient que 21 modèles OpenRouter, et <strong>aucun</strong> de ceux de la stack — ni ceux de la v1.7, ni ceux de la v1.8. La dépense est pourtant juste, pour une autre raison : LiteLLM demande d'office à OpenRouter son coût réel (<code>usage: {include: true}</code>) et enregistre le <code>usage.cost</code> renvoyé, en streaming comme sans. Déclarer un prix à la main <strong>remplacerait</strong> ce coût exact par une estimation — vérifié. La règle était bonne, sa justification ne l'était pas ; elle est désormais <strong>un test</strong> (<code>tests/integration/test_litellm_routing.py</code>) qui simule OpenRouter et échoue si une version future de LiteLLM cesse de compter ce coût, avant qu'elle n'arrive sur le Mac.</p>
+</blockquote>
 <p><strong>Pourquoi pas dans <code>.env</code>, alors ?</strong> Parce que la substitution <code>os.environ/</code> de LiteLLM ne s'applique qu'aux clés de <code>litellm_params</code>. Elle <strong>ne descend pas</strong> dans <code>model_info</code>, où vivent les prix. Écrire <code>input_cost_per_token: os.environ/PRIX</code> y déposerait la chaîne littérale <code>« os.environ/PRIX »</code> dans un champ numérique : le calcul de coût échouerait — et, comme ci-dessus, <strong>silencieusement</strong>. On retomberait exactement sur le scénario que l'on cherche à éviter.</p>
 <p>Un prix est donc, ici et seulement ici, une valeur littérale dans <code>config.yaml</code>. C'est le seul endroit de toute la stack où le nombre en dur est le choix <strong>sûr</strong>.</p>
 <p><strong>Deux garde-fous compensent cette entorse :</strong></p>
@@ -2733,7 +2842,7 @@ ai-manager.sh doctor cloud      # même contrôle, intégré au diagnostic gén�
 └──────────────────────────────────────────────────────────────────────────┘
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│  NIVEAU 1 · LE CACHE REDIS                               coût évité      │
+│  NIVEAU 1 · LE CACHE VALKEY                              coût évité      │
 │                                                                          │
 │  Deux appels strictement identiques ne sont facturés qu'une fois.        │
 │  En usage agentique (relances, boucles, retries), le taux de succès      │
@@ -3101,7 +3210,7 @@ tailscale ip -4                     # → 100.64.0.42
 OPENWEBUI_BIND=&quot;${TAILSCALE_IP}&quot;        # scénario A — accessible depuis le mesh
 LIBRECHAT_BIND=&quot;${TAILSCALE_IP}&quot;        # scénario B — l'équivalent
 ANYTHINGLLM_BIND=&quot;${TAILSCALE_IP}&quot;      # accessible depuis le mesh
-# Ollama, LiteLLM, Postgres, Redis restent sur 127.0.0.1 : ils n'ont
+# Ollama, LiteLLM, Postgres, Valkey restent sur 127.0.0.1 : ils n'ont
 # aucune raison d'être joignables, même depuis le mesh.
 </code></pre></div>
 <blockquote>
@@ -3200,7 +3309,7 @@ nordvpn allowlist add port 41641 protocol UDP    # port WireGuard de Tailscale
 <tr>
 <td><code>127.0.0.1</code></td>
 <td>strictement local</td>
-<td>Ollama, LiteLLM, MLX, rerank, audio, ComfyUI, Postgres, Redis, n8n, SearXNG</td>
+<td>Ollama, LiteLLM, MLX, rerank, audio, ComfyUI, Postgres, Valkey, n8n, SearXNG</td>
 </tr>
 <tr>
 <td><code>${TAILSCALE_IP}</code></td>
@@ -3248,11 +3357,11 @@ nordvpn allowlist add port 41641 protocol UDP    # port WireGuard de Tailscale
 │  172.31.241.0/24 · bridge · ⚠ internal: true                               │
 │                                            ▼          ▼                     │
 │  ⛔ AUCUNE ROUTE PAR DÉFAUT VERS L'EXTÉRIEUR                                │
-│     Qdrant, PostgreSQL et Redis ne PEUVENT PAS initier de connexion        │
+│     Qdrant, PostgreSQL et Valkey ne PEUVENT PAS initier de connexion       │
 │     Internet, même compromis. C'est une garantie du noyau Linux, pas une   │
 │     règle de pare-feu qu'on peut oublier d'appliquer.                      │
 │                                                                             │
-│   qdrant :6333        postgres :5432        redis :6379                     │
+│   qdrant :6333        postgres :5432        valkey :6379                    │
 │                                                                             │
 │   DEUX services seulement sont présents sur les deux réseaux :              │
 │     · anythingllm — a besoin de Qdrant (backend) ET de LiteLLM (frontend)   │
@@ -3448,11 +3557,46 @@ pire qu'une erreur, qui aurait au moins alerté.</p>
 <li>Les archives de sauvegarde contiennent <code>.env</code> : elles sont créées en mode <code>600</code> et le script rappelle de les chiffrer.</li>
 </ol>
 <hr />
+<h2 id="5-9-cha-ne-d-approvisionnement-ce-que-l-on-installe-exactement">5.9 Chaîne d'approvisionnement — ce que l'on installe, exactement</h2>
+<p><strong>Le risque n'est pas théorique, il est daté.</strong> LiteLLM — le composant qui lit <code>.env</code>, donc toutes les clés cloud — a été publié <strong>piégé</strong> deux fois sur PyPI en 2026 : les versions 1.82.7 et 1.82.8 le 24 mars, puis la 1.107.0 le 21 octobre, chaque fois un voleur d'identifiants retiré en moins de deux heures. Jusqu'en v1.7, la stack installait <code>litellm[proxy]</code> <strong>sans version</strong> et mettait à jour par <code>pip install --upgrade</code> : une installation lancée dans l'une de ces fenêtres aurait exécuté le code malveillant, sans rien qui le signale. Le venv aurait parfaitement fonctionné — en exfiltrant en plus.</p>
+<p>Trois protections cumulées, détaillées dans l'<strong>ADR-007</strong> :</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Protection</th>
+<th>Mise en œuvre</th>
+<th>Ce qu'elle arrête</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Versions exactes</strong></td>
+<td><code>conf/python/&lt;venv&gt;.lock.txt</code>, <code>services/*/requirements.lock.txt</code>, <code>tests/requirements.lock.txt</code></td>
+<td>la dérive : deux installations à un mois d'écart produisent le même environnement</td>
+</tr>
+<tr>
+<td><strong>Empreintes SHA-256</strong></td>
+<td><code>uv pip sync --require-hashes</code> (venvs), <code>pip install --require-hashes --only-binary=:all:</code> (images)</td>
+<td>un fichier republié ou altéré, même sous le même numéro de version</td>
+</tr>
+<tr>
+<td><strong>Délai de carence</strong></td>
+<td><code>scripts/lock-deps.sh</code> ne retient que des versions publiées depuis <strong>au moins 7 jours</strong> (<code>AI_STACK_DEPS_COOLDOWN_DAYS</code>)</td>
+<td>une version piégée retirée en quelques heures — les deux incidents de 2026</td>
+</tr>
+</tbody>
+</table></div>
+<p>On édite les fichiers <code>*.in</code> (ce que l'on veut) ; <code>ai-manager.sh update lock</code> recalcule les verrous ; on relit le diff ; <code>update venvs</code> et <code>update containers</code> appliquent. <code>doctor</code> signale tout venv resté sur un ancien verrou, et le contrôle n°34 refuse toute installation Python hors verrou dans les scripts.</p>
+<p>Le reste de la chaîne suit la même règle : <strong>images épinglées sur une version exacte</strong> (plus aucun tag flottant — <code>postgres:17-alpine</code>, <code>redis:8-alpine</code> et <code>curlimages/curl:latest</code> ont disparu), <strong>ComfyUI figé sur une étiquette</strong> avec ses dépendances, et une tâche de CI hebdomadaire qui vérifie que chaque image épinglée existe encore dans son registre.</p>
+<blockquote>
+<p><strong>Ce qui reste hors de ce périmètre.</strong> Homebrew ne fige pas les versions : Ollama, llama.cpp ou Colima suivent <code>brew upgrade</code>. C'est un compromis assumé — ces outils sont signés et distribués par Homebrew, pas par un compte de publication individuel — et compensé par <code>OLLAMA_MIN_VERSION</code>. L'épinglage des images <strong>par empreinte</strong> (<code>@sha256:…</code>) est la prochaine marche ; il exige d'interroger les registres depuis la machine réelle (ADR-007, actions).</p>
+</blockquote>
+<hr />
 <p><a name="section-6"></a></p>
 <h1 id="section-6-guide-de-mise-en-uvre-pas-pas">Section 6 — Guide de mise en œuvre pas à pas</h1>
 <h2 id="6-1-installation-automatique">6.1 Installation automatique</h2>
 <div class="scroll pre"><pre><code class="language-bash"># 1. Récupérer l'arborescence
-cd ~ &amp;&amp; tar -xzf ai-stack.tar.gz
+git clone https://github.com/Piq21max/ai-stack.git ~/ai-stack
 chmod +x ~/ai-stack/ai-manager.sh ~/ai-stack/scripts/*.sh
 
 # 2. Tout installer
@@ -3475,7 +3619,7 @@ brew install tailscale socat
 
 # Outillage
 brew install jq bc coreutils watch git cmake
-brew install python@3.12 uv
+brew install python@3.12 uv            # 3.12 = AI_STACK_PYTHON_VERSION des verrous
 
 # Rosetta 2, pour les images amd64 résiduelles
 softwareupdate --install-rosetta --agree-to-license
@@ -3531,38 +3675,50 @@ sudo sysctl iogpu.wired_limit_mb=40960
 <h2 id="6-4-tape-3-environnements-python">6.4 Étape 3 — Environnements Python</h2>
 <div class="scroll pre"><pre><code class="language-bash">~/ai-stack/scripts/20-setup-python-venvs.sh
 </code></pre></div>
-<p>Cinq environnements séparés, parce que leurs dépendances entrent réellement en conflit :</p>
+<p>Cinq environnements séparés, parce que leurs dépendances entrent réellement en conflit — et, depuis la v1.8, <strong>chacun s'installe depuis un verrou</strong> : versions exactes et empreintes SHA-256 exigées (<code>uv pip sync --require-hashes</code>), Python 3.12 imposé explicitement (§5.9, ADR-007).</p>
 <div class="scroll"><table>
 <thead>
 <tr>
 <th>venv</th>
-<th>Contenu</th>
+<th>Ce que l'on veut (<code>conf/python/*.in</code>)</th>
+<th>Verrou</th>
 <th>Pourquoi séparé</th>
 </tr>
 </thead>
 <tbody>
 <tr>
 <td><code>litellm</code></td>
-<td><code>litellm[proxy]</code>, prisma, redis</td>
+<td><code>litellm[proxy]</code> (≥ 1.106.2, ≠ 1.107.0), prisma, redis</td>
+<td>146 paquets</td>
 <td>versions de pydantic/fastapi épinglées serré</td>
 </tr>
 <tr>
 <td><code>mlx</code></td>
-<td>mlx, mlx-lm</td>
+<td>mlx-lm</td>
+<td>40 paquets</td>
 <td>suit de près les publications d'Apple</td>
+</tr>
+<tr>
+<td><code>audio</code></td>
+<td>mlx-audio</td>
+<td>48 paquets</td>
+<td>sa propre cadence de publication</td>
 </tr>
 <tr>
 <td><code>agents</code></td>
 <td>crewai, langchain</td>
+<td>158 paquets</td>
 <td>longue chaîne de dépendances transitives</td>
 </tr>
 <tr>
 <td><code>comfyui</code></td>
-<td>torch, torchvision</td>
+<td>torch + le <code>requirements.txt</code> de ComfyUI <strong>v0.47.3</strong></td>
+<td>88 paquets</td>
 <td>très sensible aux versions</td>
 </tr>
 </tbody>
 </table></div>
+<p>Le code de ComfyUI est lui aussi figé : clonage sur l'étiquette <code>COMFYUI_REF</code>, et le script refuse de continuer si le <code>requirements.txt</code> de cette étiquette diffère de la copie verrouillée.</p>
 <p>Le script vérifie explicitement que <strong>PyTorch voit le GPU Metal</strong> :</p>
 <div class="scroll pre"><pre><code class="language-bash">venvs/comfyui/bin/python -c &quot;import torch; print(torch.backends.mps.is_available())&quot;
 # doit afficher : True
@@ -3660,12 +3816,42 @@ open http://127.0.0.1:5678        # créer le compte MAINTENANT
 </code></pre></div>
 <p>Ce n'est pas une recommandation de confort. n8n a <strong>retiré l'authentification
 basique dans sa version 1.0</strong> : <code>N8N_BASIC_AUTH_*</code> n'existe plus et serait
-ignoré en silence. L'authentification réelle de n8n 1.x est le compte
+ignoré en silence. L'authentification réelle de n8n (1.x comme 3.x) est le compte
 propriétaire créé à la première visite — et, entre le premier démarrage du
 conteneur et cette création, l'assistant est offert au premier venu. La fenêtre
 est étroite sur une machine dont rien n'est publié hors de la boucle locale ;
 elle n'est pas nulle si le mesh VPN est déjà actif et partagé. Détail :
 <strong>ADR-004</strong>.</p>
+<h3 id="n8n-brancher-litellm-et-le-bus-identifiants-une-fois">n8n — brancher LiteLLM et le bus (identifiants, une fois)</h3>
+<p>Depuis la v1.8, l'adresse de LiteLLM, celle du bus et leurs clés <strong>ne sont plus passées au conteneur par l'environnement</strong>. Aucun nœud n8n ne les y lisait : les nœuds OpenAI prennent leur URL et leur clé dans un <em>identifiant</em>, et depuis n8n 2.0 les expressions ne voient plus l'environnement (<code>N8N_BLOCK_ENV_ACCESS_IN_NODE=true</code>, laissé à sa valeur sûre). Les quatre variables ne servaient qu'à exposer deux clés de plus dans <code>docker inspect</code>.</p>
+<p>Les deux connexions se créent donc <strong>une fois</strong>, dans n8n, comme identifiants chiffrés par <code>N8N_ENCRYPTION_KEY</code> :</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Identifiant n8n</th>
+<th>Type</th>
+<th>URL de base</th>
+<th>Clé</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>ai-stack — LiteLLM</strong></td>
+<td><em>OpenAI</em></td>
+<td><code>http://host.docker.internal:4000/v1</code></td>
+<td><code>LITELLM_KEY_AUTOMATION</code></td>
+</tr>
+<tr>
+<td><strong>ai-stack — bus</strong></td>
+<td><em>Header Auth</em> (<code>Authorization</code>)</td>
+<td><code>http://ai-bus:8000</code></td>
+<td><code>Bearer</code> + <code>AIBUS_API_KEY</code></td>
+</tr>
+</tbody>
+</table></div>
+<p>Les valeurs se lisent dans <code>.env</code> (<code>grep -E 'LITELLM_KEY_AUTOMATION|AIBUS_API_KEY' ~/ai-stack/.env</code>). Un nœud <em>OpenAI Chat Model</em> utilise le premier ; un nœud <em>HTTP Request</em> vers <code>http://ai-bus:8000/rag/search</code> utilise le second.</p>
+<p><strong>Fichiers.</strong> Les nœuds <em>Read/Write Files from Disk</em> ne lisent que les répertoires listés dans <code>N8N_RESTRICT_FILE_ACCESS_TO</code> — depuis n8n 2.0, <code>~/.n8n-files</code> seulement par défaut. La stack y ajoute <code>/data/sandbox</code>, le bac à sable des agents monté en lecture seule : sans cela, un workflow ne pouvait plus lire ce qu'un agent dépose, ce qui est précisément la raison de ce montage.</p>
+<p><strong>Montée depuis n8n 1.x.</strong> La v1.8 vise n8n <strong>3.6.1</strong>. Une installation neuve y démarre directement. Une instance 1.x existante passe <strong>obligatoirement</strong> par la dernière 2.x et son <em>Migration Report</em> : procédure dans <code>docs/MIGRATION-v1.8.md</code>, raisons dans l'<strong>ADR-010</strong>.</p>
 <h2 id="6-7-tape-6-moteurs-natifs">6.7 Étape 6 — Moteurs natifs</h2>
 <div class="scroll pre"><pre><code class="language-bash">ai-manager.sh start ollama         # scripts/start-ollama.sh   — toujours
 ai-manager.sh start litellm        # scripts/start-litellm.sh  — toujours
@@ -3802,14 +3988,12 @@ sudo newsyslog -n -v -f /etc/newsyslog.d/ai-stack.conf
 ai-manager.sh logs list
 </code></pre></div>
 <h2 id="6-10-tape-9-mod-les-et-cl-s">6.10 Étape 9 — Modèles et clés</h2>
-<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh models pull qwen3:4b            # local-fast
-ai-manager.sh models pull qwen3:14b           # local-chat
-ai-manager.sh models pull qwen3:30b-a3b       # local-moe ⭐
-ai-manager.sh models pull qwen2.5-coder:14b   # local-code
+<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh models pull qwen3.5:4b          # local-fast
+ai-manager.sh models pull qwen3.5:9b          # local-chat ET local-vision (multimodal)
+ai-manager.sh models pull qwen3.6:35b-a3b     # local-moe ⭐
+ai-manager.sh models pull qwen3.6:27b         # local-smart
+ai-manager.sh models pull qwen3.6:27b-coding  # local-code
 ai-manager.sh models pull bge-m3              # local-embed
-
-# Vision — nécessaire à local-vision, donc à toute lecture d'image
-ai-manager.sh models pull qwen2.5vl:7b        # local-vision
 
 # Reranker (GGUF, à télécharger depuis Hugging Face)
 mkdir -p ~/ai-stack/data/rerank
@@ -3849,7 +4033,7 @@ ai-manager.sh doctor net       # le pont VM → hôte tient-il ?
 <p>Toutes les sondes ci-dessus interrogent des services <strong>vivants</strong>. Deux portées
 font l'inverse : elles lisent les fichiers, proxy éteint, et attrapent la
 famille de pannes qui laisse <strong>tous les voyants au vert</strong>.</p>
-<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh doctor config    # 33 contrôles entre les quatre sources de vérité
+<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh doctor config    # 35 contrôles entre les quatre sources de vérité
 ai-manager.sh doctor guard     # 22 tests du garde-fou de contexte
 </code></pre></div>
 <p>C'est l'ordre utile : <code>config</code> d'abord, parce qu'un conteneur rattaché à aucun
@@ -3932,9 +4116,10 @@ chacun de leurs 44 contrôles a été vu échouer avant d'être retenu.</p>
   MISES À JOUR
     update all             brew + images + venvs + modèles
     update brew            paquets Homebrew, avec cleanup --prune=7
-    update containers      images (tags épinglés : pull ne fait que
-                           récupérer les re-publications du MÊME tag)
-    update venvs           les 5 environnements Python
+    update containers      images du scénario ACTIF (interface comprise) +
+                           reconstruction d'ai-bus et ai-bus-mcp
+    update venvs           réinstalle les 5 venvs DEPUIS LEURS VERROUS
+    update lock [cible…]   recalcule les verrous (délai de carence 7 j)
     update ollama          binaire Ollama, avec redémarrage du service
 
   RESSOURCES ET MÉMOIRE
@@ -3992,6 +4177,10 @@ chacun de leurs 44 contrôles a été vu échouer avant d'être retenu.</p>
                            mongodump. Exige réseau et démon Docker.
     backup                 sauvegarde sélective + pg_dump + mongodump (B)
     compose &lt;args…&gt;        passe-plat vers docker compose
+
+  TESTS AUTOMATIQUES  (ni .env ni stack démarrée — §7.7)
+    test [famille…]        statique · coherence · unitaires · integration
+                           · installation (macOS simulé) · compose
 
   OPTIONS GLOBALES
     --yes  --debug  --quiet  --no-color  --root &lt;chemin&gt;
@@ -4104,7 +4293,7 @@ propre en plus de la copie :</p>
 </table></div>
 <blockquote>
 <p><strong>Trois répertoires sont volontairement hors sauvegarde</strong>, et c'est désormais
-<strong>écrit</strong> plutôt que sous-entendu : <code>data/redis</code> (cache, se reconstruit),
+<strong>écrit</strong> plutôt que sous-entendu : <code>data/valkey</code> (cache, se reconstruit),
 <code>data/meilisearch</code> (index dérivé de MongoDB, se réindexe) et <code>sandbox</code> (sas
 d'échange des agents — ⚠ un résultat laissé dans <code>sandbox/out</code> n'est <em>pas</em>
 dans l'archive).</p>
@@ -4180,12 +4369,12 @@ la documentation affirme ?</em> — et se lancent <strong>proxy éteint</strong>
 condition pour qu'elles soient réellement lancées : un contrôle qui exige que la
 stack tourne n'est jamais exécuté au moment où il servirait, c'est-à-dire avant
 de démarrer.</p>
-<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh doctor config    # 33 contrôles de cohérence entre les fichiers
+<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh doctor config    # 35 contrôles de cohérence entre les fichiers
 ai-manager.sh doctor guard     # 22 tests du garde-fou de contexte
 </code></pre></div>
 <p><strong><code>doctor config</code></strong> (<code>scripts/verify-coherence.py</code>) confronte les quatre sources
 de vérité — <code>.env.example</code>, <code>config.yaml</code>, <code>compose.yml</code>, <code>ai-manager.sh</code> — plus
-le gabarit newsyslog et les plists. Aucun de ses 33 contrôles n'est théorique :
+le gabarit newsyslog et les plists. Aucun de ses 35 contrôles n'est théorique :
 chacun est né d'un défaut <strong>réel</strong> trouvé dans ce projet, et chacun a été vu
 échouer sur un test négatif avant d'être retenu.</p>
 <p><strong><code>doctor guard</code></strong> (<code>scripts/test-context-guard.py</code>) couvre le seul composant de
@@ -4289,6 +4478,55 @@ CLI — annonçant une couverture périmée. Rien n'immunise un fichier contre s
 propre sujet.</p>
 <p>Le détail complet, avec l'inventaire des vingt et un, figure dans
 <strong>ADR-005 — Tout contrôle doit pouvoir échouer</strong>.</p>
+<hr />
+<h2 id="7-7-tests-automatiques-la-suite-qui-tourne-sans-mac">7.7 Tests automatiques — la suite qui tourne sans Mac</h2>
+<p><code>doctor config</code> confronte les fichiers entre eux ; <code>doctor</code> interroge une stack qui tourne. Restait un angle mort, qu'aucune des deux ne couvre : <strong>ce que la stack attend des bibliothèques et des outils qu'elle installe</strong>, et <strong>l'installation elle-même</strong>, qui ne s'éprouvait que sur un Mac neuf. La v1.8 ajoute une suite de tests qui ne demande ni <code>.env</code> ni service démarré (<strong>ADR-008</strong>) :</p>
+<div class="scroll pre"><pre><code class="language-bash">ai-manager.sh test                 # tout
+ai-manager.sh test installation    # une famille
+</code></pre></div>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Famille</th>
+<th>Ce qu'elle vérifie</th>
+<th>Ce qu'elle a trouvé en v1.8</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>statique</code></td>
+<td><code>bash -n</code> et shellcheck sur tous les scripts, yamllint, compilation Python</td>
+<td>—</td>
+</tr>
+<tr>
+<td><code>coherence</code></td>
+<td>les 35 contrôles de <code>doctor config</code> + les 22 tests du garde-fou</td>
+<td>contrôle 25 devenu incapable d'échouer après le passage aux verrous</td>
+</tr>
+<tr>
+<td><code>unitaires</code></td>
+<td>bus de capacités (20 tests) et façade MCP (7 tests), dépendances simulées par respx, <strong>vraie</strong> bibliothèque FastMCP branchée sur le <strong>vrai</strong> bus</td>
+<td>API <code>query</code> de Qdrant, outils MCP dérivés, refus de démarrer à vide</td>
+</tr>
+<tr>
+<td><code>integration</code></td>
+<td><code>config.yaml</code> chargé dans le <strong>vrai</strong> routeur de la version de LiteLLM du verrou ; chaque réglage effectivement lu ; repli de panne ; coût OpenRouter simulé</td>
+<td><code>retry_policy</code>, <code>disable_swagger_ui</code>, <code>salt_key</code> jamais lus</td>
+</tr>
+<tr>
+<td><code>installation</code></td>
+<td><code>00-bootstrap.sh --sans-demarrage</code> exécuté dans un <strong>macOS simulé</strong> (doublures de <code>brew</code>, <code>launchctl</code>, <code>sysctl</code>, <code>uv</code>…), puis <code>keys</code>, <code>secrets</code>, <code>update</code>, <code>context</code></td>
+<td>greffon compose invisible, <code>keys bootstrap</code> qui n'appliquait pas les nouveaux budgets, <code>update containers</code> qui oubliait l'interface</td>
+</tr>
+<tr>
+<td><code>compose</code></td>
+<td><code>docker compose config</code> des scénarios A et B</td>
+<td>—</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>La simulation d'installation</strong> exécute les <em>vrais</em> scripts, ligne à ligne, dans une copie jetable du dépôt, avec un <code>HOME</code> et une racine système jetables. Les doublures (<code>tests/install/fakebin/_doublure</code>) ne font que consigner les appels et imiter ce qui est utile : <code>plutil -lint</code> valide réellement le XML des plists, <code>newsyslog -n</code> vérifie réellement la forme des règles, <code>docker compose version</code> reproduit le vrai piège du greffon invisible. Ce qu'elle <strong>ne</strong> prouve <strong>pas</strong> : qu'Homebrew, launchd ou Metal se comportent comme leurs doublures — cela reste l'affaire de <code>doctor</code> sur la machine réelle.</p>
+<p><strong>L'intégration continue</strong> (<code>.github/workflows/ci.yml</code>) rejoue tout cela à chaque poussée, et ajoute ce qu'aucune machine de développement ne fait seule : la simulation d'installation sur un <strong>vrai macOS arm64</strong> (Bash 3.2, <code>sed</code> et <code>date</code> BSD), la construction réelle des deux images depuis leurs verrous, et une vérification hebdomadaire que chaque image épinglée existe encore dans son registre.</p>
 <hr />
 <p><a name="section-8"></a></p>
 <h1 id="section-8-sc-nario-b-librechat-la-place-d-open-webui">Section 8 — Scénario B : LibreChat à la place d'Open WebUI</h1>
@@ -4430,7 +4668,7 @@ ai-manager.sh secrets init
 # 2. Basculer
 sed -i '' 's/^AI_STACK_UI=.*/AI_STACK_UI=&quot;librechat&quot;/' ~/ai-stack/.env
 
-# 3. Vérifier AVANT de démarrer — 33 contrôles, proxy éteint
+# 3. Vérifier AVANT de démarrer — 35 contrôles, proxy éteint
 ai-manager.sh doctor config
 
 # 4. Démarrer
@@ -4495,6 +4733,15 @@ accès aux capacités depuis l'extérieur du réseau Docker.</p>
 seule foi : ces textes cessent d'être de la documentation pour devenir du
 <strong>comportement</strong>. LibreChat y est plus sensible qu'Open WebUI, qui les
 présente aussi à un humain capable de corriger le tir.</p>
+<p><strong>Correction v1.8 — LibreChat bloque par défaut les serveurs MCP privés.</strong>
+Sa protection contre la falsification de requêtes (SSRF) refuse toute
+connexion MCP vers une adresse privée, ce qu'est <code>ai-bus-mcp:9101</code> sur le
+réseau Docker. Sans exemption, LibreChat démarre, la façade aussi, et
+<strong>aucun outil n'apparaît</strong> — sans une ligne d'erreur côté utilisateur.
+<code>conf/librechat/librechat.yaml</code> exempte donc ce seul couple hôte:port par
+<code>mcpSettings.allowedAddresses</code> (vérifié en LibreChat 0.8.9). On n'utilise
+<strong>pas</strong> <code>allowedDomains</code> : c'est une liste blanche stricte, qui couperait
+toute autre destination.</p>
 </blockquote>
 <h2 id="8-6-deux-pi-ges-v-rifi-s-plut-t-que-suppos-s">8.6 Deux pièges vérifiés plutôt que supposés</h2>
 <p>Les deux ont été testés avec <code>docker compose config</code> avant d'être contournés.
@@ -4628,7 +4875,7 @@ de <code>backend</code> à exactement deux ponts · les longueurs imposées <cod
 <code>CREDS_IV</code>, <strong>générées puis mesurées par un contrôle qui exécute réellement
 <code>secrets init</code></strong> · le tableau de bord <code>status</code>, <strong>exécuté sous les deux
 scénarios</strong> · le refus d'une valeur inconnue d'<code>AI_STACK_UI</code>, <strong>exécuté</strong> ·
-les 33 contrôles de cohérence, dont les neuf propres à B, chacun vu échouer ·
+les 35 contrôles de cohérence, dont les neuf propres à B, chacun vu échouer ·
 les tags des trois images, relevés sur leurs registres.</p>
 <h3 id="ce-qui-reste-crit-sans-avoir-pu-tre-ex-cut">Ce qui reste écrit sans avoir pu être exécuté</h3>
 <p>Cette stack a été conçue dans un environnement sans accès à PyPI, sans registre
@@ -4649,7 +4896,7 @@ erreur a été trouvée — l'épinglage de <code>fastmcp</code> visait la ligne
 le paquet est en 4.x, parce qu'il avait été recopié d'une documentation en
 ligne décrivant la version où son auteur l'avait écrite.</p>
 <p>Le contrôle n°25 est né de là : il compare les <code>import</code> de chaque service à
-son <code>requirements.txt</code>, et attrape la divergence que ni <code>py_compile</code> ni
+son <code>requirements.in</code> et à son verrou, et attrape la divergence que ni <code>py_compile</code> ni
 l'analyse de noms ne voient — le nom <em>est</em> importé, mais le paquet qui le
 fournit n'est pas installé.</p>
 </blockquote>
@@ -4684,7 +4931,7 @@ ai-manager.sh backup                    # sauvegarder l'essentiel
 ai-manager.sh logs purge                # borner les journaux
 
 # Diagnostic — AVANT de démarrer (ne demande rien d'allumé)
-ai-manager.sh doctor config             # 33 contrôles entre les fichiers
+ai-manager.sh doctor config             # 35 contrôles entre les fichiers
 ai-manager.sh doctor guard              # 22 tests du garde-fou de contexte
 
 # Diagnostic — sur une stack qui tourne
@@ -4847,7 +5094,17 @@ d'allumé.</p>
 <li><a href="https://www.paulwelty.com/tailscale-nordvpn-linux-exit-node-pattern/">How I made Tailscale and NordVPN coexist</a> — kill switch, allowlist <code>100.64.0.0/10</code>, port 41641/UDP</li>
 <li><a href="https://willitrunai.com/macs/m4-pro-64gb">MacBook Pro M4 Pro 64GB: Best Local LLMs — VRAM &amp; tok/s</a> — bande passante mémoire de 273 Go/s</li>
 </ul>
-<hr class="sep"><h1 id="adr">Les six décisions d’architecture</h1>
+<p><strong>Ajoutées en v1.8</strong> (consultées le 12 décembre 2026) :</p>
+<ul>
+<li><a href="https://docs.litellm.ai/blog/security-update-march-2026">LiteLLM — Security Update: Suspected Supply Chain Incident</a> et <a href="https://osv.dev/vulnerability/GHSA-5mg7-485q-xm76">GHSA-5mg7-485q-xm76</a> — versions 1.82.7 et 1.82.8, mars 2026 (ADR-007)</li>
+<li><a href="https://www.stepsecurity.io/blog/litellm-1-107-0-compromised-pypi-backdoored-wheels-credential-stealer">StepSecurity — litellm 1.107.0 compromised on PyPI</a> — second incident, 21 octobre 2026 ; 1.106.2 dernière version saine (ADR-007)</li>
+<li><a href="https://docs.n8n.io/changelog/v20-breaking-changes">n8n — v2.0 Breaking changes</a>, <a href="https://docs.n8n.io/changelog/v20-migration-tool">v2.0 Migration tool</a> et <a href="https://docs.n8n.io/changelog/v30-breaking-changes">v3.0 Breaking changes</a> — accès fichiers, accès à l'environnement, nœuds bloqués par défaut, <em>Migration Report</em> (ADR-010, §6.6)</li>
+<li><a href="https://docs.n8n.io/n8n-community-license/sustainable-use-license">n8n — Sustainable Use License</a> — ce que la licence autorise (ADR-009)</li>
+<li><a href="https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/mcp_settings">LibreChat — MCP Settings Object Structure</a> — <code>allowedAddresses</code> et la protection SSRF des serveurs MCP privés</li>
+<li><a href="https://ollama.com/library/qwen3.6/tags">Ollama — qwen3.6</a> et <a href="https://ollama.com/library/qwen3.5/tags">qwen3.5</a> — étiquettes, tailles, entrée texte + image (ADR-010)</li>
+<li><a href="https://github.com/valkey-io/valkey-container">valkey-io/valkey-container</a> — image officielle, utilisateur <code>valkey</code> 999:1000 comme l'ancienne image Redis (ADR-003, ADR-009)</li>
+</ul>
+<hr class="sep"><h1 id="adr">Les dix décisions d’architecture</h1>
 <p class="lede">Chaque ADR répond à une question qu’on se reposera dans six mois : <em>pourquoi ce choix, et qu’est-ce qui le remettrait en cause ?</em> Ils sont livrés dans l’archive, sous <code>docs/adr/</code>.</p>
 <section class="adr"><h1 id="adr-001-sort-d-open-webui-pipelines-dans-la-stack-ai-stack">ADR-001 — Sort d'Open WebUI Pipelines dans la stack ai-stack</h1>
 <p><strong>Statut :</strong> Accepté — appliqué le 25 août 2026 (v1.3.0)
@@ -5343,9 +5600,9 @@ chacun tourne sous un UID différent :</p>
 <td><code>data/qdrant</code></td>
 </tr>
 <tr>
-<td>redis</td>
+<td>valkey <em>(redis jusqu'en v1.7)</em></td>
 <td><code>999:1000</code></td>
-<td><code>data/redis</code></td>
+<td><code>data/valkey</code></td>
 </tr>
 <tr>
 <td>n8n</td>
@@ -5886,7 +6143,7 @@ annonçait quinze.</p>
 </ol>
 <h2 id="mise-en-uvre">Mise en œuvre</h2>
 <ul>
-<li><code>scripts/verify-coherence.py</code> — <strong>33 contrôles</strong>, proxy éteint, confrontant
+<li><code>scripts/verify-coherence.py</code> — <strong>35 contrôles</strong>, proxy éteint, confrontant
   les quatre sources de vérité plus la superposition du scénario B. Chacun est
   né d'un défaut réel ; chacun a été vu échouer. Exposé par
   <code>ai-manager.sh doctor config</code>.</li>
@@ -5898,12 +6155,34 @@ annonçait quinze.</p>
   machine réelle (registres, PyPI, démon Docker). Exposé par
   <code>doctor librechat --deep</code>. Elles ne peuvent pas être simulées : c'est
   précisément là qu'ont été trouvés les trois épinglages inventés.</li>
-<li>Contrôle n°16 : <code>bash -n</code> + <code>shellcheck -S style</code> sur les 17 scripts.
+<li>Contrôle n°16 : <code>bash -n</code> + <code>shellcheck -S style</code> sur les 18 scripts.
   <strong>Le niveau <code>style</code> n'est pas un excès de zèle</strong> — des antiquotes dans un
   message français (<code>SC2006</code>, classé « style », muet en <code>warning</code>) exécutent la
   commande citée ; une apostrophe dans un <code>${VAR:-défaut}</code> ouvre une chaîne
   simple jusqu'à la prochaine apostrophe. Ce contrôle a attrapé sa cible
   <strong>cinq fois pendant sa propre rédaction et celle du scénario B</strong>.</li>
+</ul>
+<blockquote>
+<p><strong>Une liste d'exceptions vieillit toute seule.</strong> Repris sur une machine à
+jour, ce contrôle est passé au ROUGE sur du code <strong>inchangé</strong> : shellcheck
+0.11 a introduit <code>SC2329</code> (« cette fonction n'est jamais invoquée »), qui
+frappe <code>cleanup()</code> dans <code>run-agent.sh</code> — posée par <code>trap</code>, donc invisible
+à l'analyse statique, exactement comme <code>SC2317</code>. C'est le comportement
+voulu : un analyseur qui apprend un motif nouveau doit faire échouer.</p>
+<p>La correction facile aurait été d'ajouter <code>SC2329</code> à la liste <code>TOLERE</code>.
+<strong>Elle aurait rendu le contrôle aveugle à une vraie fonction morte</strong>, qui
+est précisément ce que ce code sait trouver — on aurait acheté le vert en
+vendant la couverture, c'est-à-dire fabriqué un défaut de la famille que
+cet ADR combat. L'exception est donc <strong>conditionnelle</strong> : <code>SC2329</code> n'est
+toléré que si la fonction visée est posée par un <code>trap</code> du même fichier.</p>
+<p>Le test négatif a d'abord échoué, et c'est instructif : ajouter une
+fonction morte à un autre script ne déclenchait rien — shellcheck
+n'émet <code>SC2329</code> que lorsqu'il est certain, et se tait dès qu'un script
+invoque quoi que ce soit indirectement. Le sabotage qui éprouve vraiment
+l'exception est de <strong>retirer le <code>trap</code></strong> de la fonction déjà signalée.
+Un test négatif qui ne déclenche pas le contrôle ne prouve rien du tout.</p>
+</blockquote>
+<ul>
 <li>Contrôle n°17 : toute variable lue par un script existe dans <code>.env.example</code>.</li>
 <li>Contrôle n°20 : <strong>résolution des noms Python</strong>. Le défaut du <code>import</code>
   manquant s'est produit DEUX fois — <code>json</code> dans <code>context_guard.py</code>, <code>time</code>
@@ -6326,8 +6605,489 @@ capable de pointer sur un Qdrant existant plutôt que sur son pgvector dédié, 
 question se reposerait entièrement : on récupérerait le dépôt immédiat sans
 scinder le corpus, et l'option A deviendrait préférable. C'est le seul
 changement amont qui invaliderait ce raisonnement.</p></section>
+<section class="adr"><h1 id="adr-007-cha-ne-d-approvisionnement-verrous-empreintes-et-d-lai-de-carence">ADR-007 : Chaîne d'approvisionnement — verrous, empreintes et délai de carence</h1>
+<p><strong>Statut :</strong> Accepté
+<strong>Date :</strong> 12 décembre 2026
+<strong>Décideurs :</strong> Maxime Piquet (propriétaire de la stack)
+<strong>Version :</strong> v1.8.0</p>
+<h2 id="contexte-7">Contexte</h2>
+<p>Jusqu'en v1.7, les cinq environnements Python de l'hôte s'installaient <strong>sans aucune version</strong> : <code>litellm[proxy]</code>, <code>crewai</code>, <code>mlx-lm</code>, <code>torch</code>… Le script prenait ce que PyPI servait le jour de l'installation, et <code>ai-manager.sh update venvs</code> faisait <code>pip install --upgrade</code> sur la même liste ouverte. Les images <code>ai-bus</code> et <code>ai-bus-mcp</code> épinglaient par version mineure (<code>fastapi~=0.115</code>), ce qui, en Python, ouvre en réalité toute la branche <code>0.x</code>.</p>
+<p>Trois faits rendent cette situation inacceptable :</p>
+<ol>
+<li><strong>LiteLLM a été compromis deux fois sur PyPI en 2026.</strong> Les versions 1.82.7 et 1.82.8 (24 mars) puis 1.107.0 (21 octobre) contenaient un voleur d'identifiants, retiré chaque fois en moins de deux heures. LiteLLM est précisément le processus qui lit <code>.env</code>, donc <strong>toutes</strong> les clés cloud, la clé maîtresse et les mots de passe des bases.</li>
+<li><strong>Rien ne l'aurait signalé.</strong> Un venv piégé fonctionne parfaitement — il exfiltre en plus. Aucun contrôle de la stack ne regardait la provenance des paquets.</li>
+<li><strong><code>update venvs</code> ne mettait de toute façon rien à jour</strong> sur le chemin recommandé : <code>uv venv</code> ne crée pas <code>pip</code>, et la commande sautait chaque venv avec un simple avertissement. Le défaut de sécurité et le défaut fonctionnel se masquaient l'un l'autre.</li>
+</ol>
+<p>À cela s'ajoutait une imprécision de version : <code>python@3.12</code> était installé, mais les venvs étaient créés avec <code>python3</code>, qui désigne la version liée <strong>par défaut</strong> par Homebrew (3.13 ou 3.14 selon la date).</p>
+<h2 id="d-cision-6">Décision</h2>
+<p>Toute dépendance Python de la stack s'installe <strong>depuis un verrou</strong>, avec <strong>empreintes SHA-256 exigées</strong>, et les verrous ne retiennent que des versions publiées depuis <strong>au moins sept jours</strong>.</p>
+<ul>
+<li><code>conf/python/&lt;venv&gt;.in</code> dit <em>ce que l'on veut</em> ; <code>conf/python/&lt;venv&gt;.lock.txt</code> dit <em>quelle version exacte</em>, avec ses empreintes (macOS arm64, Python 3.12).</li>
+<li><code>services/*/requirements.in</code> + <code>requirements.lock.txt</code> pour les deux images (toutes plateformes Linux) ; les Dockerfiles installent par <code>pip install --require-hashes --only-binary=:all:</code>.</li>
+<li><code>tests/requirements.lock.txt</code> aligne la suite de tests sur les versions de la stack.</li>
+<li><code>scripts/lock-deps.sh</code> (et <code>ai-manager.sh update lock</code>) régénère les verrous avec <code>uv pip compile --generate-hashes --exclude-newer &lt;aujourd'hui − AI_STACK_DEPS_COOLDOWN_DAYS&gt;</code>.</li>
+<li><code>20-setup-python-venvs.sh</code> crée chaque venv avec <code>uv venv --python ${AI_STACK_PYTHON_VERSION}</code>, l'installe par <code>uv pip sync --require-hashes</code>, et y inscrit l'empreinte du verrou appliqué ; <code>doctor</code> compare et signale un venv périmé.</li>
+<li>ComfyUI est cloné sur une <strong>étiquette</strong> (<code>COMFYUI_REF</code>) et son <code>requirements.txt</code> doit être identique à la copie verrouillée.</li>
+<li>Le contrôle de cohérence n°34 refuse un verrou sans empreinte et toute installation Python hors verrou dans les scripts.</li>
+</ul>
+<h2 id="options-envisag-es">Options envisagées</h2>
+<h3 id="option-a-statu-quo-listes-ouvertes-upgrade">Option A : statu quo (listes ouvertes, <code>--upgrade</code>)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Évaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complexité</td>
+<td>Faible</td>
+</tr>
+<tr>
+<td>Coût</td>
+<td>Nul</td>
+</tr>
+<tr>
+<td>Reproductibilité</td>
+<td>Nulle : deux installations à un mois d'écart diffèrent</td>
+</tr>
+<tr>
+<td>Exposition</td>
+<td>Maximale : toute version publiée, piégée ou non, est installée</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Pour :</strong> rien à maintenir. <strong>Contre :</strong> exactement le scénario des deux incidents de 2026.</p>
+<h3 id="option-b-versions-exactes-sans-empreintes">Option B : versions exactes sans empreintes (<code>==</code>)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Évaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complexité</td>
+<td>Faible</td>
+</tr>
+<tr>
+<td>Reproductibilité</td>
+<td>Bonne</td>
+</tr>
+<tr>
+<td>Exposition</td>
+<td>Réduite, mais un fichier republié sous le même numéro passe</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Pour :</strong> simple, lisible. <strong>Contre :</strong> ne protège ni d'un miroir altéré ni d'une republication ; ne protège pas non plus de la version piégée choisie <em>au moment</em> de l'épinglage.</p>
+<h3 id="option-c-verrous-empreintes-d-lai-de-carence-retenue">Option C : verrous à empreintes + délai de carence (retenue)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Évaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complexité</td>
+<td>Moyenne : un script, des fichiers <code>.in</code> / <code>.lock.txt</code></td>
+</tr>
+<tr>
+<td>Coût</td>
+<td>Nul (uv, déjà requis)</td>
+</tr>
+<tr>
+<td>Reproductibilité</td>
+<td>Totale</td>
+</tr>
+<tr>
+<td>Exposition</td>
+<td>Faible : contenu vérifié octet par octet, versions « refroidies »</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Pour :</strong> protège contre les trois modes d'attaque connus ; vérifiable par un contrôle. <strong>Contre :</strong> les correctifs de sécurité légitimes arrivent avec une semaine de retard (réglable, et contournable consciemment).</p>
+<h3 id="option-d-miroir-pypi-priv-proxy-d-analyse">Option D : miroir PyPI privé / proxy d'analyse</h3>
+<p><strong>Pour :</strong> contrôle maximal. <strong>Contre :</strong> une infrastructure de plus à maintenir pour un poste unique — disproportionné.</p>
+<h2 id="analyse-des-compromis">Analyse des compromis</h2>
+<p>Le délai de carence est le seul paramètre réellement arbitré. Une semaine écarte les deux incidents de 2026 (retirés en moins de deux heures) et la plupart des compromissions publiques, qui sont détectées en heures ou en jours. Le coût est un retard d'une semaine sur les correctifs : acceptable pour un poste personnel, et contournable pour un correctif urgent en abaissant ponctuellement <code>AI_STACK_DEPS_COOLDOWN_DAYS</code> — décision consciente, visible dans le diff du verrou.</p>
+<h2 id="cons-quences-7">Conséquences</h2>
+<ul>
+<li><strong>Plus facile :</strong> reproduire une installation ; savoir exactement ce qui tourne ; relire une mise à jour (un diff de verrou).</li>
+<li><strong>Plus difficile :</strong> ajouter une dépendance demande de régénérer un verrou — c'est voulu.</li>
+<li><strong>Constaté dès la mise en œuvre :</strong> LiteLLM 1.113.3, CrewAI 1.15.52, mlx-audio 0.6.10 et ComfyUI 0.48.x étaient publiés depuis moins de sept jours ; les verrous retiennent 1.112.2, 1.15.50, 0.6.9 et 0.47.3.</li>
+<li><strong>À revoir :</strong> l'épinglage des images Docker par empreinte (<code>image@sha256:…</code>), qui exige d'interroger les registres depuis la machine réelle.</li>
+</ul>
+<h2 id="actions-2">Actions</h2>
+<ol>
+<li>[x] Verrous des cinq venvs, des deux images et de la suite de tests.</li>
+<li>[x] <code>lock-deps.sh</code>, <code>update lock</code>, <code>update venvs</code> depuis les verrous.</li>
+<li>[x] Contrôle n°34 ; détection des venvs périmés par <code>doctor</code>.</li>
+<li>[ ] Épingler les images tierces par empreinte (<code>docker compose config --resolve-image-digests</code> sur le Mac, puis report dans <code>.env</code>).</li>
+<li>[ ] Après installation sur le Mac : vérifier qu'aucun venv n'a été créé avant la v1.8 avec une version piégée (<code>pip show litellm</code> dans <code>venvs/litellm</code>) ; si une version 1.82.7, 1.82.8 ou 1.107.0 apparaît, <strong>régénérer tous les secrets</strong>.</li>
+</ol></section>
+<section class="adr"><h1 id="adr-008-tests-automatiques-et-installation-simul-e">ADR-008 : Tests automatiques et installation simulée</h1>
+<p><strong>Statut :</strong> Accepté
+<strong>Date :</strong> 12 décembre 2026
+<strong>Décideurs :</strong> Maxime Piquet
+<strong>Version :</strong> v1.8.0</p>
+<h2 id="contexte-8">Contexte</h2>
+<p>Jusqu'en v1.7, la stack disposait de deux suites : <code>doctor config</code> (cohérence des fichiers <strong>entre eux</strong>, trente-trois contrôles à l'époque) et <code>doctor guard</code> (22 tests du garde-fou de contexte). Deux angles morts restaient, et la relecture v1.8 les a confirmés par des défauts réels :</p>
+<ol>
+<li><strong>La cohérence avec les bibliothèques installées.</strong> Trois réglages de <code>config.yaml</code> n'étaient lus par aucune version de LiteLLM (<code>retry_policy</code> mal placé, <code>disable_swagger_ui</code>, <code>salt_key</code>) ; Open WebUI avait renommé ses variables de recherche web ; AnythingLLM lisait un autre nom de clé d'embeddings ; LibreChat bloquait désormais par défaut les serveurs MCP sur adresse privée. Aucun ne produisait d'erreur.</li>
+<li><strong>L'installation elle-même</strong>, qui ne s'éprouvait que sur un Mac neuf. Le greffon <code>docker compose</code> installé par Homebrew restait invisible du client Docker : <strong>toute</strong> la stack était inutilisable au premier démarrage, sans que rien ne l'ait révélé avant.</li>
+</ol>
+<h2 id="d-cision-7">Décision</h2>
+<p>Ajouter une suite de tests <strong>exécutable sans <code>.env</code> ni service démarré</strong>, lancée par <code>ai-manager.sh test</code> (<code>tests/run.sh</code>), en six familles, et la rejouer en intégration continue.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Famille</th>
+<th>Moyen</th>
+<th>Portée</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>statique</td>
+<td>bash -n, shellcheck, yamllint, py_compile</td>
+<td>syntaxe et lint</td>
+</tr>
+<tr>
+<td>coherence</td>
+<td><code>verify-coherence.py</code> (35 contrôles), <code>test-context-guard.py</code></td>
+<td>fichiers entre eux</td>
+</tr>
+<tr>
+<td>unitaires</td>
+<td>pytest + respx ; FastMCP réel branché sur le bus réel par transport ASGI</td>
+<td>bus et façade MCP</td>
+</tr>
+<tr>
+<td>integration</td>
+<td><code>config.yaml</code> dans le <strong>vrai</strong> <code>litellm.Router</code> de la version du verrou ; serveur OpenRouter simulé</td>
+<td>passerelle</td>
+</tr>
+<tr>
+<td>installation</td>
+<td><code>00-bootstrap.sh --sans-demarrage</code> dans un macOS simulé (doublures), puis commandes d'exploitation</td>
+<td>installation et CLI</td>
+</tr>
+<tr>
+<td>compose</td>
+<td><code>docker compose config</code> des scénarios A et B</td>
+<td>superposition</td>
+</tr>
+</tbody>
+</table></div>
+<p>En CI (<code>.github/workflows/ci.yml</code>) : les mêmes familles, plus la simulation sur un <strong>vrai macOS arm64</strong> (Bash 3.2, outils BSD), la construction réelle des images depuis leurs verrous, et une vérification hebdomadaire de l'existence de chaque image épinglée.</p>
+<h2 id="options-envisag-es-2">Options envisagées</h2>
+<h3 id="option-a-documenter-une-recette-manuelle-sur-le-mac">Option A : documenter une recette manuelle sur le Mac</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Évaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complexité</td>
+<td>Faible</td>
+</tr>
+<tr>
+<td>Fréquence réelle</td>
+<td>Une fois, à l'installation</td>
+</tr>
+<tr>
+<td>Détection</td>
+<td>Tardive, sur la machine de production</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Contre :</strong> ne s'exécute jamais au moment où un défaut est introduit.</p>
+<h3 id="option-b-machine-virtuelle-macos-compl-te-en-ci">Option B : machine virtuelle macOS complète en CI</h3>
+<p><strong>Pour :</strong> fidélité maximale (vrai launchd, vrai Homebrew). <strong>Contre :</strong> minutes macOS coûteuses, installation de 20 à 60 minutes, téléchargements de plusieurs dizaines de Go, impossible de démarrer Metal dans un exécuteur — le cœur de la stack resterait non éprouvé.</p>
+<h3 id="option-c-simulation-par-doublures-tests-contre-les-vraies-biblioth-ques-retenue">Option C : simulation par doublures + tests contre les vraies bibliothèques (retenue)</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Évaluation</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Complexité</td>
+<td>Moyenne : une doublure, un banc, quelques tests pytest</td>
+</tr>
+<tr>
+<td>Durée</td>
+<td>~2 minutes pour toute la suite</td>
+</tr>
+<tr>
+<td>Fidélité</td>
+<td>Les <strong>vrais</strong> scripts et les <strong>vraies</strong> bibliothèques ; seuls les outils système sont imités</td>
+</tr>
+</tbody>
+</table></div>
+<p><strong>Pour :</strong> s'exécute à chaque modification, sur Linux comme sur macOS. <strong>Contre :</strong> une doublure peut diverger du vrai outil — d'où la règle ci-dessous.</p>
+<h2 id="analyse-des-compromis-2">Analyse des compromis</h2>
+<p>Une simulation n'a de valeur que si elle <strong>peut échouer pour la bonne raison</strong>. Les doublures n'imitent donc que le comportement utile, et certaines vérifient réellement : <code>plutil -lint</code> charge le XML avec plistlib, <code>newsyslog -n</code> contrôle la forme des règles, <code>uv pip sync</code> refuse une installation sans <code>--require-hashes</code>, <code>docker compose version</code> reproduit le vrai piège du greffon. Ce que la simulation ne prouve pas — le comportement réel de launchd, d'Homebrew ou de Metal — reste explicitement du ressort de <code>doctor</code> sur la machine.</p>
+<h2 id="cons-quences-8">Conséquences</h2>
+<ul>
+<li><strong>Plus facile :</strong> modifier un script en sachant en deux minutes s'il casse l'installation ; monter une bibliothèque de version en sachant si un réglage cesse d'être lu.</li>
+<li><strong>Plus difficile :</strong> une doublure à maintenir quand un script appelle un nouvel outil système. Sous Linux, un outil macOS non simulé est introuvable et le banc échoue ; sous macOS, il serait <strong>réellement exécuté</strong>. La liste des commandes simulées est donc explicite (<code>simulate-install.sh</code>) et doit suivre les scripts.</li>
+<li><strong>Constaté :</strong> dès sa première exécution, la simulation a relevé deux écarts que la relecture avait laissés passer — une variable lue par un script mais absente de <code>.env.example</code>, et un nombre de scripts annoncé faux dans un ADR. Elle verrouille désormais les corrections de la relecture (<code>docs/revue/RELECTURE-v1.8.0.md</code>).</li>
+</ul>
+<h2 id="actions-3">Actions</h2>
+<ol>
+<li>[x] <code>tests/run.sh</code>, <code>ai-manager.sh test</code>, six familles.</li>
+<li>[x] Simulation d'installation : sept scénarios, 60 assertions.</li>
+<li>[x] CI GitHub Actions, macOS arm64 compris ; CodeQL étendu aux workflows.</li>
+<li>[ ] Après la première installation réelle : comparer le journal des appels de la simulation à la réalité et corriger toute divergence des doublures.</li>
+</ol></section>
+<section class="adr"><h1 id="adr-009-licences-inventaire-exact-redis-remplac-par-valkey">ADR-009 : Licences — inventaire exact, Redis remplacé par Valkey</h1>
+<p><strong>Statut :</strong> Accepté
+<strong>Date :</strong> 12 décembre 2026
+<strong>Décideurs :</strong> Maxime Piquet
+<strong>Version :</strong> v1.8.0</p>
+<h2 id="contexte-9">Contexte</h2>
+<p>La contrainte posée dès l'origine est « 100 % open source, aucune licence commerciale » — c'est elle qui a écarté Docker Desktop. Le README affirmait en conséquence que tous les composants étaient sous licence <strong>permissive</strong> (Apache 2.0, MIT ou BSD). La relecture v1.8 a vérifié composant par composant : <strong>c'était faux</strong> sur cinq points.</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Composant</th>
+<th>Licence réelle</th>
+<th>OSI ?</th>
+<th>Effet pour cet usage (poste personnel)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Redis 8</td>
+<td>AGPLv3 / SSPLv1 / RSALv2 (au choix)</td>
+<td>AGPL oui</td>
+<td>aucun, mais pas permissive</td>
+</tr>
+<tr>
+<td>MongoDB 8 (scénario B)</td>
+<td>SSPL v1</td>
+<td><strong>non</strong></td>
+<td>aucun pour un usage interne</td>
+</tr>
+<tr>
+<td>n8n</td>
+<td><em>Sustainable Use License</em> (« fair-code »)</td>
+<td><strong>non</strong></td>
+<td>usage interne et personnel autorisé ; revente de l'<strong>hébergement</strong> interdite</td>
+</tr>
+<tr>
+<td>Open WebUI</td>
+<td>BSD-3 + clause de marque</td>
+<td><strong>non</strong> depuis 2025</td>
+<td>interdiction de retirer la marque au-delà de 50 utilisateurs — sans effet ici</td>
+</tr>
+<tr>
+<td>SearXNG / ComfyUI</td>
+<td>AGPL-3.0 / GPL-3.0</td>
+<td>oui</td>
+<td>copyleft, sans effet pour un usage non distribué</td>
+</tr>
+</tbody>
+</table></div>
+<p>Tout le reste est bien permissif (LiteLLM, Ollama, llama.cpp, MLX, mlx-audio, Qdrant, PostgreSQL, Valkey, AnythingLLM, LibreChat, Meilisearch Community, CrewAI, LangChain, FastAPI, FastMCP, Colima, Lima, Tailscale client).</p>
+<h2 id="d-cision-8">Décision</h2>
+<ol>
+<li><strong>Corriger la documentation</strong> : la stack est « open source pour tout le cœur, avec trois exceptions documentées (n8n, MongoDB, Open WebUI), et <strong>aucun abonnement exigé</strong> pour cet usage ». La formule « 100 % permissif » disparaît.</li>
+<li><strong>Remplacer Redis par Valkey</strong> (<code>valkey/valkey:9.2.2-alpine</code>, BSD-3), service <code>valkey</code>, variables <code>VALKEY_*</code>.</li>
+<li><strong>Conserver</strong> n8n, MongoDB et Open WebUI, chacun pour une raison explicite (ci-dessous).</li>
+</ol>
+<h2 id="options-envisag-es-3">Options envisagées</h2>
+<h3 id="pour-le-cache-garder-redis-8-agpl-ou-passer-valkey">Pour le cache : garder Redis 8 (AGPL) ou passer à Valkey</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Dimension</th>
+<th>Redis 8</th>
+<th>Valkey 9</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Licence</td>
+<td>AGPL / SSPL / RSAL</td>
+<td><strong>BSD-3</strong></td>
+</tr>
+<tr>
+<td>Compatibilité LiteLLM</td>
+<td>native</td>
+<td>native (même protocole)</td>
+</tr>
+<tr>
+<td>Risque de migration</td>
+<td>—</td>
+<td><strong>nul</strong> : cache non persistant (<code>appendonly no</code>)</td>
+</tr>
+<tr>
+<td>Gouvernance</td>
+<td>Redis Ltd.</td>
+<td>Linux Foundation</td>
+</tr>
+</tbody>
+</table></div>
+<p>Valkey est retenu : coût nul, alignement total avec la doctrine.</p>
+<h3 id="pour-n8n-garder-ou-remplacer-node-red-activepieces-windmill">Pour n8n : garder ou remplacer (Node-RED, Activepieces, Windmill)</h3>
+<p>n8n est <strong>conservé</strong>. C'est l'orchestrateur que l'exploitant de la stack maîtrise et pour lequel des workflows existent déjà ; la licence autorise pleinement l'usage interne et personnel. Le remplacer coûterait la compétence et les workflows existants pour un gain purement doctrinal.</p>
+<h3 id="pour-mongodb-sc-nario-b-garder-ou-ferretdb">Pour MongoDB (scénario B) : garder ou FerretDB</h3>
+<p>MongoDB est <strong>conservé</strong> : LibreChat est développé et testé contre lui, et le scénario B est optionnel. FerretDB (Apache 2.0, compatible MongoDB sur PostgreSQL) reste l'alternative à réévaluer si le scénario B devient le scénario principal.</p>
+<h3 id="pour-open-webui">Pour Open WebUI</h3>
+<p><strong>Conservé</strong> : la clause de marque ne s'applique qu'au retrait du nom au-delà de 50 utilisateurs. Le scénario B (LibreChat, MIT) existe déjà pour qui veut une interface entièrement permissive.</p>
+<h2 id="analyse-des-compromis-3">Analyse des compromis</h2>
+<p>La vraie exigence derrière « 100 % open source » est double : <strong>aucun abonnement</strong> et <strong>aucune dépendance à un éditeur qui peut changer les règles</strong>. Les trois exceptions respectent la première ; la seconde est couverte par la réversibilité (Valkey fait la preuve par l'exemple que le remplacement d'une brique est peu coûteux quand l'architecture passe par un protocole standard).</p>
+<h2 id="cons-quences-9">Conséquences</h2>
+<ul>
+<li><strong>Plus facile :</strong> affirmer exactement ce que la stack garantit, sans formule fausse.</li>
+<li><strong>À surveiller :</strong> tout changement de licence amont (Open WebUI en a déjà changé une fois) — à relire à chaque montée de version majeure.</li>
+<li><strong>À revoir :</strong> FerretDB si le scénario B devient principal.</li>
+</ul>
+<h2 id="actions-4">Actions</h2>
+<ol>
+<li>[x] Valkey dans <code>compose.yml</code>, <code>.env.example</code>, scripts, sauvegarde, documentation.</li>
+<li>[x] README et ARCHITECTURE corrigés.</li>
+<li>[ ] Sur le Mac : <code>ai-manager.sh update containers</code> (l'ancien conteneur <code>aistack-redis</code> est retiré par <code>--remove-orphans</code>), puis supprimer <code>data/redis</code> (cache, sans valeur).</li>
+</ol></section>
+<section class="adr"><h1 id="adr-010-mont-es-de-version-majeures-de-la-v1-8">ADR-010 : Montées de version majeures de la v1.8</h1>
+<p><strong>Statut :</strong> Accepté
+<strong>Date :</strong> 12 décembre 2026
+<strong>Décideurs :</strong> Maxime Piquet
+<strong>Version :</strong> v1.8.0</p>
+<h2 id="contexte-10">Contexte</h2>
+<p>Au 12 décembre 2026, plusieurs composants épinglés en v1.7 avaient une ou plusieurs versions majeures de retard :</p>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Composant</th>
+<th>v1.7</th>
+<th>Dernière publiée</th>
+<th>Écart</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>n8n</td>
+<td>1.108.2</td>
+<td>3.6.1 (3.x stable depuis le 26/11/2026)</td>
+<td><strong>deux majeures</strong></td>
+</tr>
+<tr>
+<td>Modèles locaux</td>
+<td>Qwen3, Qwen2.5-Coder, Qwen2.5-VL</td>
+<td>Qwen3.5 (02/2026), Qwen3.6</td>
+<td>une génération</td>
+</tr>
+<tr>
+<td>Meilisearch</td>
+<td>1.35.1</td>
+<td>1.60.1</td>
+<td>format d'index incompatible</td>
+</tr>
+<tr>
+<td>Open WebUI</td>
+<td>0.11.0</td>
+<td>0.14.0</td>
+<td>variables renommées</td>
+</tr>
+<tr>
+<td>AnythingLLM</td>
+<td>1.16.0</td>
+<td>1.21.0</td>
+<td>—</td>
+</tr>
+<tr>
+<td>LibreChat</td>
+<td>0.8.7</td>
+<td>0.8.9</td>
+<td>blocage SSRF des serveurs MCP</td>
+</tr>
+</tbody>
+</table></div>
+<p>Les montées mineures sont traitées dans <code>CHANGELOG.md</code>. Cet ADR consigne les trois qui demandent une décision.</p>
+<h2 id="d-cision-9">Décision</h2>
+<ol>
+<li><strong>n8n passe en 3.x</strong> (3.6.1), avec un chemin de migration documenté pour une instance 1.x existante.</li>
+<li><strong>Le catalogue local passe à Qwen3.5 / Qwen3.6</strong>, dont les propriétés (multimodalité générale, attention hybride) sont intégrées au dimensionnement et à <code>ai-manager.sh context</code>.</li>
+<li><strong>Meilisearch monte en 1.60</strong> ; l'index, dérivé de MongoDB, est reconstruit plutôt que migré.</li>
+</ol>
+<h2 id="options-envisag-es-4">Options envisagées</h2>
+<h3 id="n8n">n8n</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Pour</th>
+<th>Contre</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Rester en 1.123.x (dernier correctif 1.x)</td>
+<td>aucun changement cassant</td>
+<td>branche en fin de vie ; écart croissant avec la documentation amont</td>
+</tr>
+<tr>
+<td><strong>Passer en 3.6.1</strong> (retenue)</td>
+<td>branche maintenue ; exécuteurs de code isolés par défaut ; accès à l'environnement fermé par défaut</td>
+<td>migration en deux temps pour une instance existante ; nœuds retirés à remplacer</td>
+</tr>
+</tbody>
+</table></div>
+<p>Effets pris en compte dans la stack : <code>N8N_RESTRICT_FILE_ACCESS_TO</code> doit désormais autoriser <code>/data/sandbox</code> ; <code>N8N_BLOCK_ENV_ACCESS_IN_NODE</code> reste à <code>true</code>, donc LiteLLM et le bus se branchent par <strong>identifiants</strong> n8n et non plus par variables d'environnement ; sonde de santé par <code>node</code> plutôt que <code>wget</code>.</p>
+<h3 id="mod-les-locaux">Modèles locaux</h3>
+<div class="scroll"><table>
+<thead>
+<tr>
+<th>Option</th>
+<th>Pour</th>
+<th>Contre</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Garder Qwen3</td>
+<td>aucun téléchargement</td>
+<td>génération dépassée ; vision et code exigent deux modèles de plus</td>
+</tr>
+<tr>
+<td><strong>Qwen3.5 / Qwen3.6</strong> (retenue)</td>
+<td>une seule famille pour texte et image ; KV cache ~4× plus léger ; licence Apache 2.0</td>
+<td>~70 Go à télécharger ; Ollama ≥ 0.30 exigé</td>
+</tr>
+</tbody>
+</table></div>
+<p>L'embedding (<code>bge-m3</code>) et le reranker (<code>bge-reranker-v2-m3</code>) <strong>ne changent pas</strong> : changer d'embedding imposerait de réindexer tout le corpus pour un gain non mesuré.</p>
+<h3 id="meilisearch">Meilisearch</h3>
+<p>Migrer l'index (dump puis import) ou le reconstruire. <strong>Reconstruire</strong> est retenu : l'index n'est qu'une projection de MongoDB, déjà exclu de la sauvegarde pour cette raison.</p>
+<h2 id="analyse-des-compromis-4">Analyse des compromis</h2>
+<p>Pour n8n, rester en 1.x aurait reporté la même migration à plus tard, avec un écart plus grand. Le risque principal — un workflow utilisant un nœud retiré — est neutralisé par le <em>Migration Report</em> de la dernière 2.x, que la procédure rend obligatoire. Pour les modèles, le gain mémoire de l'attention hybride compense largement des poids un peu plus lourds pour <code>local-smart</code> et <code>local-moe</code>.</p>
+<h2 id="cons-quences-10">Conséquences</h2>
+<ul>
+<li><strong>Plus facile :</strong> une conversation qui mêle texte et image sans rechargement ; des fenêtres de contexte plus larges pour le même coût mémoire.</li>
+<li><strong>Plus difficile :</strong> la première montée d'une instance n8n existante (deux étapes).</li>
+<li><strong>À revoir :</strong> élargir la fenêtre par défaut (<code>ai-manager.sh context set 64k</code>) maintenant que le KV cache coûte quatre fois moins.</li>
+</ul>
+<h2 id="actions-5">Actions</h2>
+<ol>
+<li>[x] Images, variables et documentation mises à jour.</li>
+<li>[x] <code>docs/MIGRATION-v1.8.md</code> : n8n, Meilisearch, Valkey, modèles.</li>
+<li>[ ] Sur le Mac : <code>ai-manager.sh context show</code> puis, si l'écart mémoire le permet, <code>context set 64k</code>.</li>
+</ol></section>
     <footer class="pied">
-      ai-stack — Mac Mini M4 Pro 64 Go · documentation v1.7.0 · page générée le 04/09/2026
+      ai-stack — Mac Mini M4 Pro 64 Go · documentation v1.8.0 · page générée le 12/12/2026
     </footer>
   </main>
 </div>

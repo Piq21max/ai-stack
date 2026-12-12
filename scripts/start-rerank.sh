@@ -72,6 +72,15 @@ mkdir -p "${AI_STACK_LOGS}/${SERVICE_NAME}" "${AI_STACK_PID_DIR}"
 readonly LOG_FILE="${AI_STACK_LOGS}/${SERVICE_NAME}/${SERVICE_NAME}.log"
 readonly PID_FILE="${AI_STACK_PID_DIR}/${SERVICE_NAME}.pid"
 
+#  ⚠ `--log-disable` A ÉTÉ RETIRÉ EN v1.8, ET `--no-webui` AJOUTÉ.
+#    · --log-disable coupait TOUTE sortie de llama-server. En cas d'échec au
+#      démarrage (modèle introuvable, GGUF incompatible, Metal indisponible),
+#      ais_report_start_failure renvoyait vers ${LOG_FILE}… qui était vide.
+#      Un journal qu'on désigne comme source de diagnostic doit contenir le
+#      diagnostic ; newsyslog en borne la taille.
+#    · llama-server sert par défaut une interface web de conversation sur le
+#      même port. Elle n'a aucun usage pour un reranker et élargit la surface :
+#      on la coupe.
 ais_info "Démarrage du reranker sur ${RERANK_BIND}:${RERANK_PORT}"
 ais_debug "  modèle  : ${RERANK_MODEL_PATH}"
 ais_debug "  couches GPU (ngl) : ${RERANK_NGL}"
@@ -91,7 +100,7 @@ nohup llama-server \
   --pooling rank \
   --ctx-size "${RERANK_CTX_SIZE}" \
   --n-gpu-layers "${RERANK_NGL}" \
-  --log-disable \
+  --no-webui \
   >>"${LOG_FILE}" 2>&1 &
 RERANK_PID=$!
 

@@ -14,7 +14,7 @@
 #
 #  ⚠ SUPERPOSITION, PAS EMBRANCHEMENT. Ce fichier n'est pas une copie modifiée
 #    de compose.yml : il n'ajoute que ce que LibreChat exige, et laisse
-#    intactes les six briques partagées (Qdrant, PostgreSQL, Redis, le bus,
+#    intactes les six briques partagées (Qdrant, PostgreSQL, Valkey, le bus,
 #    AnythingLLM, et les moteurs natifs). Les deux scénarios se démarrent avec
 #    le même CLI, sur la même arborescence, et basculent par UNE variable.
 #
@@ -352,7 +352,7 @@ services:
     build:
       context: ${AI_STACK_ROOT}/services/ai-bus-mcp
       dockerfile: Dockerfile
-    image: ${AI_STACK_PROJECT}/ai-bus-mcp:1.0.0
+    image: ${AI_STACK_PROJECT}/ai-bus-mcp:1.1.0
     container_name: ${AI_STACK_PROJECT}-ai-bus-mcp
     profiles: ["ui-b"]
 

@@ -179,7 +179,7 @@ P('┌──────────────────────── a
   '│  réseau DÉDIÉ LibreChat   │  │  aistack-backend · 172.31.241.0/24       │',
   '│                           │  │  ⚠ internal: true                        │',
   '│  mongodb                  │  │                                          │',
-  '│  meilisearch (optionnel)  │  │  qdrant      postgres      redis         │',
+  '│  meilisearch (optionnel)  │  │  qdrant      postgres      valkey        │',
   '│  non publiés sur l\'hôte   │  │                                          │',
   '│                           │  │  ⛔ AUCUNE ROUTE VERS L\'EXTÉRIEUR —       │',
   '│  ⚠ séparé du frontend À   │  │     garantie du noyau Linux, pas une     │',

@@ -20,8 +20,8 @@
 #
 #  DÉPENDANCES DE DÉMARRAGE
 #  ------------------------
-#  LiteLLM a besoin de PostgreSQL (budgets, clés virtuelles) et de Redis
-#  (cache), qui sont conteneurisés. L'ordre de démarrage correct est donc :
+#  LiteLLM a besoin de PostgreSQL (budgets, clés virtuelles) et de Valkey
+#  (cache, protocole Redis), qui sont conteneurisés. L'ordre de démarrage correct est donc :
 #      Colima → conteneurs core → Ollama → LiteLLM
 #  `ai-manager.sh start all` l'applique. Ce script le vérifie et échoue avec
 #  un message explicite si une dépendance manque.
@@ -75,10 +75,10 @@ if ! ais_port_open "${LOOPBACK_ADDR}" "${POSTGRES_PORT}" ; then
        → ${AI_STACK_ROOT}/ai-manager.sh start containers"
 fi
 
-if ! ais_port_open "${LOOPBACK_ADDR}" "${REDIS_PORT}" ; then
-  # Redis est un cache : son absence dégrade le coût, pas la fonction.
+if ! ais_port_open "${LOOPBACK_ADDR}" "${VALKEY_PORT}" ; then
+  # Valkey est un cache : son absence dégrade le coût, pas la fonction.
   # On avertit sans bloquer.
-  ais_warn "Redis injoignable sur ${LOOPBACK_ADDR}:${REDIS_PORT} — cache désactivé,
+  ais_warn "Valkey injoignable sur ${LOOPBACK_ADDR}:${VALKEY_PORT} — cache désactivé,
        les appels cloud identiques seront refacturés."
 fi
 

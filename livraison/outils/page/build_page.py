@@ -17,8 +17,18 @@ construction, ce que contient l'archive.
 import io, os, re, glob, html, datetime
 import markdown
 
-RACINE = '/home/claude/build/ai-stack'
-SORTIE = '/home/claude/artifact/v17/ai-stack-v17.html'
+#  Chemins DÉDUITS de l'emplacement du script (livraison/outils/page/) : la
+#  version précédente portait ceux de l'environnement où elle avait été écrite,
+#  et ne tournait nulle part ailleurs.
+ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.abspath(os.path.join(ICI, '..', '..', '..'))
+SORTIE = os.path.join(RACINE, 'livraison', 'ai-stack-page-web.html')
+
+#  La version est LUE dans ai-manager.sh, jamais recopiée : c'est une copie à
+#  la main de « v1.7.0 » qui aurait survécu à la v1.8.
+VERSION = re.search(r'^(?:readonly\s+)?AI_MANAGER_VERSION="([^"]+)"',
+                    io.open(os.path.join(RACINE, 'ai-manager.sh'), encoding='utf-8').read(),
+                    re.M).group(1)
 
 md = markdown.Markdown(extensions=['tables', 'fenced_code', 'attr_list', 'sane_lists'])
 
@@ -26,11 +36,14 @@ def rendre(chemin):
     md.reset()
     return md.convert(io.open(chemin, encoding='utf-8').read())
 
-# --- 1. Corps : l'architecture, puis les six ADR ----------------------------
+# --- 1. Corps : l'architecture, puis les ADR --------------------------------
 corps = [rendre(os.path.join(RACINE, 'docs/ARCHITECTURE.md'))]
 
-adrs = sorted(glob.glob(os.path.join(RACINE, 'docs/adr/*.md')))
-corps.append('<hr class="sep"><h1 id="adr">Les six décisions d’architecture</h1>')
+#  Seuls les ADR-*.md : l'index docs/adr/README.md n'est pas une décision.
+adrs = sorted(glob.glob(os.path.join(RACINE, 'docs/adr/ADR-*.md')))
+NOMBRES = {6: 'six', 7: 'sept', 8: 'huit', 9: 'neuf', 10: 'dix', 11: 'onze', 12: 'douze'}
+N_ADR = NOMBRES.get(len(adrs), str(len(adrs)))
+corps.append('<hr class="sep"><h1 id="adr">Les %s décisions d’architecture</h1>' % N_ADR)
 corps.append('<p class="lede">Chaque ADR répond à une question qu’on se reposera '
              'dans six mois : <em>pourquoi ce choix, et qu’est-ce qui le remettrait '
              'en cause ?</em> Ils sont livrés dans l’archive, sous <code>docs/adr/</code>.</p>')
@@ -85,7 +98,7 @@ html_corps = re.sub(r'<pre>', '<div class="scroll pre"><pre>', html_corps)
 html_corps = html_corps.replace('</pre>', '</pre></div>')
 
 MAJ = datetime.date.today().strftime('%d/%m/%Y')
-STYLE = io.open('/home/claude/artifact/v17/style.css', encoding='utf-8').read()
+STYLE = io.open(os.path.join(ICI, 'style.css'), encoding='utf-8').read()
 
 PAGE = f"""<title>ai-stack M4 Pro</title>
 <style>
@@ -100,7 +113,7 @@ PAGE = f"""<title>ai-stack M4 Pro</title>
     <div class="rail-h">
       <div class="rail-k">Documentation</div>
       <div class="rail-t">ai-stack</div>
-      <div class="rail-v">v1.7.0 · {MAJ}</div>
+      <div class="rail-v">v{VERSION} · {MAJ}</div>
       <!--  Le bouton est dans l'EN-TÊTE du rail, pas à sa fin : le sommaire
             compte plus de cent entrées, et placé après elles le bouton
             n'était atteignable qu'au prix d'un long défilement. -->
@@ -114,14 +127,14 @@ PAGE = f"""<title>ai-stack M4 Pro</title>
   <main class="doc">
     <div class="banner">
       <strong>Cette page est générée depuis les fichiers de l’archive.</strong>
-      Elle rend <code>docs/ARCHITECTURE.md</code> et les six <code>docs/adr/*.md</code>
+      Elle rend <code>docs/ARCHITECTURE.md</code> et les {N_ADR} <code>docs/adr/ADR-*.md</code>
       tels qu’ils sont livrés : elle ne peut pas annoncer autre chose que ce que
-      contient la livraison. Les fichiers eux-mêmes — archive, présentation,
-      schémas — se téléchargent depuis la conversation.
+      contient le dépôt. La présentation et les schémas sont à côté d’elle,
+      dans <code>livraison/</code>.
     </div>
     {html_corps}
     <footer class="pied">
-      ai-stack — Mac Mini M4 Pro 64 Go · documentation v1.7.0 · page générée le {MAJ}
+      ai-stack — Mac Mini M4 Pro 64 Go · documentation v{VERSION} · page générée le {MAJ}
     </footer>
   </main>
 </div>
@@ -180,6 +193,15 @@ PAGE = f"""<title>ai-stack M4 Pro</title>
 </script>
 """
 
+#  Enveloppe du document : la page livrée est un fichier HTML complet, lisible
+#  hors-ligne en double-cliquant dessus. Le fragment ci-dessus en est le <body>.
+ENTETE = ('<!doctype html>\n<html lang="fr">\n<head>\n<meta charset="utf-8">\n'
+          '<meta name="viewport" content="width=device-width,initial-scale=1">\n'
+          '<meta name="description" content="Stack IA locale sur Mac Mini M4 Pro 64 Go — '
+          'architecture de référence, documentation complète et %s ADR.">\n'
+          '<style>:root{color-scheme:light}body{margin:0}img{max-width:100%%}'
+          '[hidden]{display:none!important}</style>\n</head>\n<body>\n') % N_ADR
+PAGE = ENTETE + PAGE.rstrip('\n') + '\n\n</body>\n</html>\n'
 io.open(SORTIE, 'w', encoding='utf-8').write(PAGE)
 print('écrit : %s  (%.0f Ko)' % (SORTIE, os.path.getsize(SORTIE) / 1024))
 print('sommaire : %d entrées' % len(sommaire))

@@ -71,3 +71,6 @@ __pycache__/
 
 !venvs/**/
 !venvs/**/.gitkeep
+
+# Produit intermédiaire du PDF des schémas (regénéré à chaque construction)
+livraison/outils/schemas/diagrams.json

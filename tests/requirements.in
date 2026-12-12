@@ -1,0 +1,12 @@
+# GÉNÉRÉ par scripts/lock-deps.sh — ne pas éditer à la main.
+# Versions alignées sur les verrous de la stack : la suite teste ce qui
+# sera réellement installé sur le Mac et dans les conteneurs.
+pytest
+respx
+pyyaml
+litellm[proxy]==1.112.2
+fastapi==0.165.1
+httpx==0.29.0
+python-multipart==0.0.34
+fastmcp==4.2.7
+httpx2==2.18.0

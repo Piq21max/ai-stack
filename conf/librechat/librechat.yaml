@@ -37,7 +37,7 @@
 #    montre, et le journal nomme l'erreur de validation.
 #    ⚠ À revoir à chaque montée de LIBRECHAT_IMAGE : un schéma antérieur peut
 #      faire ignorer en silence des clés que la nouvelle version attend.
-version: 1.3.5
+version: 1.3.18
 
 cache: true
 
@@ -129,6 +129,21 @@ endpoints:
 #  différence de protocole est absorbée par la façade `ai-bus-mcp`, qui dérive
 #  ses outils du schéma OpenAPI du bus. Ajouter une route au bus la rend
 #  disponible ICI SANS TOUCHER À CE FICHIER.
+#
+#  ⚠ LA LISTE D'EXEMPTION CI-DESSOUS EST INDISPENSABLE (vérifié en LibreChat 0.8.9).
+#    LibreChat bloque désormais par défaut toute connexion MCP vers une adresse
+#    PRIVÉE (protection contre la falsification de requêtes côté serveur,
+#    SSRF) : loopback, réseaux 10/172/192, domaines .internal/.local. Or la
+#    façade est jointe par le DNS de Docker, sur 172.31.240.0/24 — exactement
+#    ce que la protection refuse. Sans cette exemption, le serveur MCP est
+#    rejeté, l'interface n'affiche AUCUN outil, et rien ne dit pourquoi.
+#    `allowedAddresses` exempte UN couple hôte:port précis — pas un réseau, et
+#    sans transformer la liste en liste blanche exclusive comme le ferait
+#    `allowedDomains`. Le bus et LiteLLM restent les seuls à être joints.
+mcpSettings:
+  allowedAddresses:
+    - 'ai-bus-mcp:9101'
+
 mcpServers:
   ai-stack-bus:
     type: streamable-http

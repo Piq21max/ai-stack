@@ -16,7 +16,7 @@
 #  -------------
 #  Cette stack mélange trois modes d'exécution : des processus natifs (Ollama,
 #  LiteLLM, MLX, ComfyUI, llama.cpp), des conteneurs (Open WebUI, AnythingLLM,
-#  Qdrant, Postgres, Redis, n8n, SearXNG) et des tâches launchd. Sans point
+#  Qdrant, Postgres, Valkey, n8n, SearXNG) et des tâches launchd. Sans point
 #  d'entrée unique, l'administrateur doit jongler entre `docker compose`,
 #  `launchctl`, `brew`, `sysctl`, `ollama` et `kill`. Ce script les unifie.
 #
@@ -64,7 +64,7 @@ IFS=$'\n\t'
 # -----------------------------------------------------------------------------
 #  IDENTITÉ ET LOCALISATION
 # -----------------------------------------------------------------------------
-readonly AI_MANAGER_VERSION="1.0.0"
+readonly AI_MANAGER_VERSION="1.8.0"
 
 # Racine déduite de l'emplacement RÉEL du script, en suivant les liens
 # symboliques : le lien /usr/local/bin/ai doit fonctionner comme l'appel direct.
@@ -156,7 +156,7 @@ ai-bus|container||AIBUS_PORT|AIBUS_BIND|Bus de capacités : RAG, image, audio, f
 anythingllm|container||ANYTHINGLLM_PORT|ANYTHINGLLM_BIND|Gestion documentaire et RAG
 qdrant|container||QDRANT_HTTP_PORT||Base vectorielle (réseau interne)
 postgres|container||POSTGRES_PORT|LOOPBACK_ADDR|État de LiteLLM (budgets, clés)
-redis|container||REDIS_PORT|LOOPBACK_ADDR|Cache de réponses LiteLLM
+valkey|container||VALKEY_PORT|LOOPBACK_ADDR|Cache de réponses LiteLLM (Valkey)
 n8n|container||N8N_PORT|N8N_BIND|Orchestrateur de workflows (à la demande)
 searxng|container||SEARXNG_PORT|SEARXNG_BIND|Métamoteur de recherche privé (à la demande)"
 
@@ -194,7 +194,7 @@ ais_service_bind() {
 #
 #   natifs permanents  : ollama litellm
 #   natifs à la demande: mlx rerank audio comfyui
-#   conteneurs core    : open-webui ai-bus anythingllm qdrant postgres redis
+#   conteneurs core    : open-webui ai-bus anythingllm qdrant postgres valkey
 #   conteneurs demande : n8n searxng
 
 
@@ -212,7 +212,7 @@ ais_compose() {
   #  SUPERPOSITION DU SCÉNARIO B.
   #  AI_STACK_UI="librechat" ajoute compose.librechat.yml au jeu de fichiers.
   #  Le fichier de base reste INCHANGÉ dans les deux cas : les six briques
-  #  partagées (Qdrant, PostgreSQL, Redis, le bus, AnythingLLM) sont les mêmes,
+  #  partagées (Qdrant, PostgreSQL, Valkey, le bus, AnythingLLM) sont les mêmes,
   #  et basculer d'un scénario à l'autre ne réécrit rien.
   #  ais_ui_is_b (bin/lib/common.sh) valide AI_STACK_UI au passage : une valeur
   #  inconnue interrompt ICI avec le code 78, au lieu de retomber en silence
@@ -417,7 +417,7 @@ cmd_start() {
     all)
       # ORDRE IMPOSÉ PAR LES DÉPENDANCES :
       #   1. Colima            → héberge les conteneurs
-      #   2. conteneurs core   → Postgres et Redis, exigés par LiteLLM
+      #   2. conteneurs core   → Postgres et Valkey, exigés par LiteLLM
       #   3. Ollama            → moteur local, exigé par LiteLLM
       #   4. LiteLLM           → passerelle, exigée par tous les clients
       # Inverser 3 et 4 ferait démarrer LiteLLM sans backend local : tous les
@@ -499,7 +499,7 @@ cmd_start() {
       ais_start_native "${target}" "${@:2}"
       ;;
 
-    n8n|searxng|open-webui|ai-bus|anythingllm|qdrant|postgres|redis|\
+    n8n|searxng|open-webui|ai-bus|anythingllm|qdrant|postgres|valkey|\
     librechat|mongodb|ai-bus-mcp|meilisearch)
       ais_start_one_container "${target}"
       ;;
@@ -509,7 +509,7 @@ cmd_start() {
        Cibles valides : all native minimal core containers ondemand colima
                         ollama litellm mlx rerank audio comfyui
                         open-webui ai-bus anythingllm qdrant
-                        postgres redis n8n searxng"
+                        postgres valkey n8n searxng"
       ;;
   esac
 }
@@ -565,7 +565,7 @@ cmd_stop() {
       ais_stop_native "${target}"
       ;;
 
-    n8n|searxng|open-webui|ai-bus|anythingllm|qdrant|postgres|redis|\
+    n8n|searxng|open-webui|ai-bus|anythingllm|qdrant|postgres|valkey|\
     librechat|mongodb|ai-bus-mcp|meilisearch)
       ais_stop_one_container "${target}"
       ;;
@@ -574,7 +574,7 @@ cmd_stop() {
        Cibles valides : all native minimal core containers ondemand colima
                         ollama litellm mlx rerank audio comfyui
                         open-webui ai-bus anythingllm qdrant
-                        postgres redis n8n searxng
+                        postgres valkey n8n searxng
                         librechat mongodb ai-bus-mcp meilisearch  (scénario B)" ;;
   esac
 }
@@ -609,7 +609,7 @@ cmd_restart() {
   case "${target}" in
     all|native|minimal|core|containers|ondemand|colima|\
     ollama|litellm|mlx|rerank|audio|comfyui|\
-    open-webui|ai-bus|anythingllm|qdrant|postgres|redis|n8n|searxng|\
+    open-webui|ai-bus|anythingllm|qdrant|postgres|valkey|n8n|searxng|\
     librechat|mongodb|ai-bus-mcp|meilisearch) : ;;
     *) ais_die 64 "Cible inconnue (restart) : ${target}
        Rien n'a été arrêté.  Cibles valides :  ai-manager.sh help" ;;
@@ -756,7 +756,7 @@ cmd_status() {
   #    `ais_start_containers` construit ses profils — Meilisearch inclus
   #    seulement quand LIBRECHAT_SEARCH le demande, sans quoi on afficherait
   #    une ligne « ARRÊTÉ » permanente pour un service jamais demandé.
-  local conteneurs=(ai-bus anythingllm qdrant postgres redis n8n searxng)
+  local conteneurs=(ai-bus anythingllm qdrant postgres valkey n8n searxng)
   local entete_ui
   if ais_ui_is_b; then
     local bloc_b=(librechat mongodb ai-bus-mcp)
@@ -885,8 +885,8 @@ cmd_models() {
     pull|add)
       [ $# -ge 1 ] || ais_die 64 "Usage : ai-manager.sh models pull <modèle> [--mlx]
        Exemples :
-         ai-manager.sh models pull qwen3:14b
-         ai-manager.sh models pull mlx-community/Qwen3-30B-A3B-4bit --mlx"
+         ai-manager.sh models pull qwen3.5:9b
+         ai-manager.sh models pull mlx-community/Qwen3.6-35B-A3B-4bit-DWQ --mlx"
       local model="${1}" engine="ollama"
       [ "${2:-}" = "--mlx" ] && engine="mlx"
 
@@ -998,6 +998,7 @@ cmd_models() {
 
 cmd_update() {
   local target="${1:-all}"
+  shift || true
 
   case "${target}" in
 
@@ -1034,34 +1035,46 @@ cmd_update() {
       ais_warn "Les images sont ÉPINGLÉES dans .env (pas de tag « latest »).
        Un pull ne récupère donc que les re-publications du MÊME tag.
        Pour passer à une version supérieure, éditez <SERVICE>_IMAGE dans .env."
-      ais_compose --profile core --profile ondemand pull
+      #  ⚠ LES PROFILS SONT CEUX DU SCÉNARIO ACTIF, PAS UNE LISTE FIGÉE.
+      #    Jusqu'en v1.7 cette commande tirait `--profile core --profile
+      #    ondemand`, puis recréait `--profile core`. Or l'interface vit dans
+      #    `ui-a` (Open WebUI) ou `ui-b` (LibreChat) depuis l'introduction du
+      #    scénario B : elle n'était NI tirée NI recréée. `update containers`
+      #    se terminait en vert et laissait l'interface — le composant le plus
+      #    exposé — sur son ancienne image, indéfiniment.
+      local ui; ui="$(ais_ui_profile)"
+      local profiles=(--profile core --profile ondemand --profile "${ui}")
+      [ "${ui}" = "ui-b" ] && profiles+=(--profile ui-b-search)
+      ais_compose "${profiles[@]}" pull --ignore-buildable
+      #  ai-bus et ai-bus-mcp sont CONSTRUITS ici, pas tirés : sans `build`,
+      #  un verrou de dépendances régénéré (scripts/lock-deps.sh) n'entrerait
+      #  jamais dans l'image.
+      ais_compose "${profiles[@]}" build --pull
       ais_confirm "Recréer les conteneurs avec les nouvelles images ?" || {
-        ais_info "Images téléchargées, conteneurs inchangés"; return 0; }
-      ais_compose --profile core up -d
+        ais_info "Images prêtes, conteneurs inchangés"; return 0; }
+      ais_start_containers core
       ais_ok "Conteneurs recréés"
       ais_info "Espace récupérable :  ai-manager.sh prune"
       ;;
 
     # ---- Environnements Python -----------------------------------------------
+    #  ⚠ DEPUIS v1.8 : RÉINSTALLATION DEPUIS LES VERROUS, JAMAIS « --upgrade ».
+    #    L'ancienne version appelait `${venv}/bin/pip install --upgrade` sur
+    #    une liste sans versions. Deux défauts superposés :
+    #      · les venvs créés par `uv venv` (le chemin recommandé) n'ont PAS de
+    #        pip : chaque venv était sauté avec « pip absent, ignoré », et la
+    #        commande se concluait sans erreur — rien n'était jamais mis à jour ;
+    #      · là où pip existait, `--upgrade` prenait la dernière version publiée,
+    #        y compris une version compromise publiée une heure plus tôt.
+    #    Mettre à jour = régénérer les verrous (`update lock`, avec délai de
+    #    carence), relire le diff, puis appliquer ici.
     venvs|python)
-      ais_header "Mise à jour des environnements Python"
-      local venv name
-      for venv in "${AI_STACK_VENVS}"/*; do
-        [ -d "${venv}" ] || continue
-        name="$(basename "${venv}")"
-        [ -x "${venv}/bin/pip" ] || { ais_warn "${name} : pip absent, ignoré"; continue; }
-        ais_info "→ venv ${name}"
-        # `--upgrade` sur les paquets listés dans le requirements du venv.
-        # On met d'abord pip lui-même à jour, sinon certains wheels récents
-        # (métadonnées PEP 658) ne s'installent pas.
-        "${venv}/bin/pip" install --quiet --upgrade pip setuptools wheel
-        if [ -f "${venv}/requirements.txt" ]; then
-          "${venv}/bin/pip" install --quiet --upgrade -r "${venv}/requirements.txt"
-        else
-          ais_warn "${name} : pas de requirements.txt, mise à jour ignorée"
-        fi
-        ais_ok "${name} à jour"
-      done
+      "${AI_STACK_SCRIPTS}/20-setup-python-venvs.sh"
+      ;;
+
+    # ---- Verrous de dépendances ----------------------------------------------
+    lock|locks)
+      "${AI_STACK_SCRIPTS}/lock-deps.sh" "$@"
       ;;
 
     # ---- Poids de modèles ----------------------------------------------------
@@ -1080,7 +1093,7 @@ cmd_update() {
       ;;
 
     *) ais_die 64 "Cible inconnue : ${target}
-       Cibles : all | brew | containers | venvs | models | ollama" ;;
+       Cibles : all | brew | containers | venvs | lock | models | ollama" ;;
   esac
 }
 
@@ -1499,22 +1512,40 @@ readonly AIS_KV_TABLE="\
 70|5.1"
 
 # Extrait le nombre de milliards de paramètres d'un tag Ollama.
-#   qwen3:30b-a3b → 30      qwen2.5-coder:14b → 14      bge-m3 → (vide)
+#   qwen3.6:35b-a3b → 35    qwen3.6:27b-coding → 27     bge-m3 → (vide)
 ais_model_params() {
   printf '%s' "${1}" | tr '[:upper:]' '[:lower:]' \
     | sed -n 's/.*[:-]\([0-9][0-9]*\)b.*/\1/p' | head -n1
 }
 
-# Coût KV en Go pour <params_en_milliards> <jetons>.
+# Fraction du KV cache réellement conservée par une famille de modèles.
+#  ⚠ AJOUTÉ EN v1.8, AVEC LE PASSAGE À QWEN3.5 / QWEN3.6.
+#    La table ci-dessus décrit des modèles à attention COMPLÈTE : chaque couche
+#    garde ses clés et ses valeurs. Qwen3.5, Qwen3.6 et Qwen3-Next utilisent une
+#    attention HYBRIDE (Gated DeltaNet) où une couche sur QUATRE seulement tient
+#    un cache. Sans ce facteur, `context show` annoncerait un coût mémoire 4 fois
+#    trop élevé, et dissuaderait d'élargir une fenêtre qui ne coûte presque rien
+#    — c'est-à-dire pousserait vers le cloud payant pour une mauvaise raison.
+#  Facteur 1 pour toute autre famille : dans le doute, on surestime.
+ais_kv_family_factor() {
+  case "$(printf '%s' "${1}" | tr '[:upper:]' '[:lower:]')" in
+    qwen3.5*|qwen3.6*|qwen3-next*) printf '0.25' ;;
+    *) printf '1' ;;
+  esac
+}
+
+# Coût KV en Go pour <params_en_milliards> <jetons> [<tag du modèle>].
 # Interpolation linéaire entre les deux points encadrants de la table.
 ais_kv_cost() {
-  local params="${1}" ctx="${2}"
+  local params="${1}" ctx="${2}" model="${3:-}"
   [ -z "${params}" ] && return 0
-  # Facteur lié au type de cache : q8_0 = 1 octet, f16/f32 = 2 octets.
+  # Facteur lié au type de cache : q8_0 = 1 octet, f16/f32 = 2 octets — puis
+  # à l'architecture d'attention de la famille.
   local factor=1
   case "${OLLAMA_KV_CACHE_TYPE:-q8_0}" in
     f16|f32|fp16) factor=2 ;;
   esac
+  factor="$(awk -v a="${factor}" -v b="$(ais_kv_family_factor "${model}")" 'BEGIN{print a*b}')"
   printf '%s\n' "${AIS_KV_TABLE}" | awk -F'|' -v p="${params}" -v c="${ctx}" -v f="${factor}" '
     { sz[NR]=$1; gb[NR]=$2; n=NR }
     END {
@@ -1548,7 +1579,7 @@ ais_context_table() {
       printf '  %-14s %-22s %10s\n' "${alias}" "${model}" '—'
       continue
     fi
-    cost="$(ais_kv_cost "${params}" "${ctx}")"
+    cost="$(ais_kv_cost "${params}" "${ctx}" "${model}")"
     printf '  %-14s %-22s %8s Go\n' "${alias}" "${model}" "${cost}"
     total="$(awk -v a="${total}" -v b="${cost}" 'BEGIN{printf "%.1f", a+b}')"
   done
@@ -1572,7 +1603,7 @@ ais_context_total() {
               "${OLLAMA_MODEL_MOE}" "${OLLAMA_MODEL_CODE}" "${OLLAMA_MODEL_VISION}"; do
     params="$(ais_model_params "${pair}")"
     [ -z "${params}" ] && continue
-    cost="$(ais_kv_cost "${params}" "${ctx}")"
+    cost="$(ais_kv_cost "${params}" "${ctx}" "${pair}")"
     total="$(awk -v a="${total}" -v b="${cost}" 'BEGIN{printf "%.1f", a+b}')"
   done
   printf '%s' "${total}"
@@ -1709,8 +1740,8 @@ cmd_context() {
       local p_chat c_now c_new delta
       p_chat="$(ais_model_params "${OLLAMA_MODEL_CHAT}")"
       if [ -n "${p_chat}" ]; then
-        c_now="$(ais_kv_cost "${p_chat}" "${cur}")"
-        c_new="$(ais_kv_cost "${p_chat}" "${target}")"
+        c_now="$(ais_kv_cost "${p_chat}" "${cur}" "${OLLAMA_MODEL_CHAT}")"
+        c_new="$(ais_kv_cost "${p_chat}" "${target}" "${OLLAMA_MODEL_CHAT}")"
         delta="$(awk -v a="${c_new}" -v b="${c_now}" 'BEGIN{printf "%+.1f", a-b}')"
         ais_info "Sur ${OLLAMA_MODEL_CHAT} (chargé en permanence) :
        ${c_now} Go → ${c_new} Go, soit ${delta} Go de mémoire unifiée."
@@ -1748,7 +1779,7 @@ cmd_context() {
       eval "metal_mb=\"\${${metal_var}:-40960}\""
       local metal_gb=$(( metal_mb / 1024 ))
       local biggest
-      biggest="$(ais_kv_cost "$(ais_model_params "${OLLAMA_MODEL_SMART}")" "${target}")"
+      biggest="$(ais_kv_cost "$(ais_model_params "${OLLAMA_MODEL_SMART}")" "${target}" "${OLLAMA_MODEL_SMART}")"
       ais_info "Plafond Metal du profil « ${AI_STACK_PROFILE:-chat} » : ${metal_gb} Go.
        KV du plus gros modèle à cette fenêtre : ${biggest} Go
        (à ajouter aux poids du modèle, pas à la place)."
@@ -1934,7 +1965,7 @@ cmd_net() {
       printf '  %-14s %-22s %-9s %s\n' 'SERVICE' 'ADRESSE' 'ÉTAT' 'EXPOSITION'
       local svc port bind state color exposure
       for svc in ollama litellm mlx rerank audio comfyui open-webui \
-                 ai-bus anythingllm postgres redis n8n searxng; do
+                 ai-bus anythingllm postgres valkey n8n searxng; do
         port="$(ais_service_port "${svc}" 2>/dev/null || true)"
         [ -n "${port}" ] || continue
         bind="$(ais_service_bind "${svc}" 2>/dev/null || true)"
@@ -2517,8 +2548,35 @@ JSON
   esac
 
   case "${response}" in
+    *'already'*)
+      #  ⚠ « EXISTE DÉJÀ » NE VEUT PAS DIRE « À JOUR » — ET C'ÉTAIT TRAITÉ COMME TEL.
+      #    Jusqu'en v1.7, ce cas affichait « existe déjà (inchangée) » et
+      #    s'arrêtait là. La doctrine de coût dit pourtant : « pour dépenser
+      #    moins, baissez les BUDGET_*_CLOUD_* dans .env ». L'opérateur le
+      #    faisait, relançait `keys bootstrap`, lisait une ligne d'information
+      #    sans alarme… et les ANCIENS plafonds restaient en base. Les
+      #    enveloppes affichées dans .env ne correspondaient plus à rien, sans
+      #    qu'aucun message ne le signale.
+      #
+      #    La commande CONVERGE désormais : la clé existante reçoit exactement
+      #    la matrice de .env via /key/update. Relancer `keys bootstrap` après
+      #    toute modification des budgets, des débits ou des modèles est donc
+      #    LA façon de les appliquer — et c'est vérifiable par `budget`.
+      local raw_up http_up
+      raw_up="$(ais_litellm_api POST /key/update "${payload}")"
+      http_up="$(ais_http_code "${raw_up}")"
+      if [ "${http_up}" = "200" ]; then
+        ais_ok "  → existait déjà : plafonds, débits et modèles RÉALIGNÉS sur .env"
+      else
+        ais_error "  → existe déjà mais la mise à jour a échoué (HTTP ${http_up}) :
+       les plafonds en base ne correspondent PAS à .env.
+       Cause fréquente : l'alias « ${alias} » appartient à une AUTRE clé que
+       celle inscrite dans .env (valeur régénérée à la main). Révoquez
+       l'ancienne :  ai-manager.sh keys revoke ${alias}  puis relancez.
+       Réponse : $(ais_http_body "${raw_up}")"
+        return 1
+      fi ;;
     *'"key"'*)      ais_ok "  → créée" ;;
-    *'already'*)    ais_info "  → existe déjà (inchangée)" ;;
     *'budget_fallbacks'*|*'model_max_budget'*)
       # Ces deux champs sont relativement récents dans LiteLLM. Si la version
       # installée ne les connaît pas, on le dit clairement plutôt que de
@@ -2703,7 +2761,7 @@ cmd_keys() {
         ais_die 69 "${key_failures} clé(s) sur 5 n'ont PAS été créées (détail ci-dessus).
        Les clients associés recevront des 401 à chaque appel.
        Corrigez la cause, puis relancez :  ai-manager.sh keys bootstrap
-       (l'opération est idempotente : les clés déjà en place sont conservées)"
+       (l'opération est idempotente : une clé déjà en place est réalignée sur .env)"
       fi
       ais_ok "Clés virtuelles en place — chaque client porte son propre plafond"
       ais_info "Vérification :  ai-manager.sh keys list
@@ -2964,6 +3022,38 @@ AIDE
 #  BLOC 17 — COMMANDE : secrets  (génération des valeurs sensibles)
 # =============================================================================
 
+#  LA LISTE DES SECRETS INTERNES — UNE SEULE, pour `init` ET pour `show`.
+#  ⚠ Jusqu'en v1.7 il y en avait deux : `init` en générait 21, `show` n'en
+#    contrôlait que 15. Les six secrets du scénario B (LibreChat, MongoDB,
+#    Meilisearch) étaient générés mais jamais vérifiés : un CHANGEME resté là
+#    ne se voyait que par l'échec du service, des semaines plus tard.
+#  ⚠ UN NOM PAR LIGNE : IFS est restreint à retour-ligne + tabulation dans ce
+#    script (voir l'en-tête) ; des noms séparés par des espaces formeraient
+#    UN seul élément et la boucle chercherait une variable au nom impossible.
+readonly AIS_SECRET_VARS="LITELLM_MASTER_KEY
+LITELLM_SALT_KEY
+LITELLM_KEY_CHAT
+LITELLM_KEY_RAG
+LITELLM_KEY_AGENT
+LITELLM_KEY_AUTOMATION
+LITELLM_KEY_BUS
+OPENWEBUI_SECRET_KEY
+AIBUS_API_KEY
+ANYTHINGLLM_JWT_SECRET
+ANYTHINGLLM_SIG_KEY
+ANYTHINGLLM_SIG_SALT
+QDRANT_API_KEY
+POSTGRES_PASSWORD
+VALKEY_PASSWORD
+N8N_ENCRYPTION_KEY
+SEARXNG_SECRET
+LIBRECHAT_JWT_SECRET
+LIBRECHAT_JWT_REFRESH_SECRET
+LIBRECHAT_CREDS_KEY
+LIBRECHAT_CREDS_IV
+MONGO_PASSWORD
+MEILI_MASTER_KEY"
+
 cmd_secrets() {
   local action="${1:-show}"
 
@@ -3008,16 +3098,8 @@ cmd_secrets() {
       # `openssl rand -hex 32` = 256 bits d'entropie, sortie hexadécimale sans
       # caractère spécial (donc sans risque d'échappement dans YAML/URL).
       local var value
-      for var in LITELLM_MASTER_KEY LITELLM_SALT_KEY \
-                 LITELLM_KEY_CHAT LITELLM_KEY_RAG LITELLM_KEY_AGENT \
-                 LITELLM_KEY_AUTOMATION LITELLM_KEY_BUS \
-                 OPENWEBUI_SECRET_KEY AIBUS_API_KEY \
-                 ANYTHINGLLM_JWT_SECRET QDRANT_API_KEY \
-                 POSTGRES_PASSWORD REDIS_PASSWORD \
-                 N8N_ENCRYPTION_KEY SEARXNG_SECRET \
-                 LIBRECHAT_JWT_SECRET LIBRECHAT_JWT_REFRESH_SECRET \
-                 LIBRECHAT_CREDS_KEY LIBRECHAT_CREDS_IV \
-                 MONGO_PASSWORD MEILI_MASTER_KEY; do
+      # shellcheck disable=SC2086  # découpage voulu de la liste
+      for var in ${AIS_SECRET_VARS}; do
         #  N8N_BASIC_AUTH_PASSWORD a été RETIRÉE de cette liste : n8n 1.x
         #  ignore l'authentification basique (supprimée en 1.0). Générer ce
         #  secret entretenait l'illusion d'une protection — voir ADR-004.
@@ -3122,21 +3204,21 @@ cmd_secrets() {
       ais_header "État des secrets"
       local env_file="${AI_STACK_ROOT}/.env" var
       [ -f "${env_file}" ] || ais_die 66 "Absent : ${env_file}"
-      for var in LITELLM_MASTER_KEY LITELLM_SALT_KEY LITELLM_KEY_CHAT \
-                 LITELLM_KEY_RAG LITELLM_KEY_AGENT LITELLM_KEY_AUTOMATION \
-                 LITELLM_KEY_BUS OPENWEBUI_SECRET_KEY \
-                 AIBUS_API_KEY \
-                 ANYTHINGLLM_JWT_SECRET QDRANT_API_KEY POSTGRES_PASSWORD \
-                 REDIS_PASSWORD N8N_ENCRYPTION_KEY SEARXNG_SECRET; do
+      # shellcheck disable=SC2086  # découpage voulu de la liste
+      for var in ${AIS_SECRET_VARS}; do
         local v="${!var:-}"
         if [ -z "${v}" ]; then
           ais_row "${var}" "VIDE" "${C_YELLOW}"
         elif case "${v}" in *CHANGEME*) true ;; *) false ;; esac; then
           ais_row "${var}" "PAR DÉFAUT" "${C_RED}" "à régénérer"
         else
-          # On n'affiche JAMAIS la valeur : seulement une empreinte tronquée,
-          # suffisante pour vérifier qu'elle a bien changé.
-          ais_row "${var}" "DÉFINI" "${C_GREEN}" "…${v: -6}"
+          #  On n'affiche JAMAIS la valeur, ni même un morceau.
+          #  ⚠ Jusqu'en v1.7 on montrait ses six DERNIERS caractères : 24 bits
+          #    du secret réel, à l'écran et dans tout historique de terminal ou
+          #    capture partagée. Une empreinte SHA-256 tronquée suffit à
+          #    vérifier qu'une valeur a changé, et ne révèle rien d'elle.
+          ais_row "${var}" "DÉFINI" "${C_GREEN}" \
+            "sha256 $(printf '%s' "${v}" | ais_sha256 /dev/stdin | cut -c1-8)"
         fi
       done
       printf '\n'
@@ -3904,7 +3986,7 @@ cmd_doctor() {
        « ai-manager.sh start containers » puis relancez ce diagnostic."
     else
       local svc cname mnt probe rc_w checked=0
-      for svc in postgres qdrant redis n8n open-webui anythingllm; do
+      for svc in postgres qdrant valkey n8n open-webui anythingllm; do
         cname="${AI_STACK_PROJECT}-${svc}"
         docker ps --format '{{.Names}}' 2>/dev/null | grep -qx "${cname}" || {
           ais_row "${svc}" "arrêté" "${C_DIM}" "non vérifié"
@@ -3965,6 +4047,27 @@ cmd_doctor() {
     done
     # Bash 3.2 suffit pour ce script, mais on informe l'administrateur.
     ais_info "Version de Bash exécutant ce script : ${BASH_VERSION}"
+
+    #  ⚠ VENVS RESTÉS SUR UN ANCIEN VERROU (ADR-007).
+    #    Après un `git pull` qui modifie conf/python/*.lock.txt, les venvs
+    #    continuent de tourner sur les anciennes versions tant qu'on n'a pas
+    #    lancé `update venvs`. Rien ne casse — c'est précisément le problème :
+    #    un correctif de sécurité « appliqué » dans le dépôt ne l'est pas sur la
+    #    machine. Chaque venv porte l'empreinte du verrou installé
+    #    (.ai-stack-lock) ; on la compare à celle du dépôt.
+    local v lock_f attendu present
+    for v in litellm mlx audio agents comfyui; do
+      lock_f="${AI_STACK_CONF}/python/${v}.lock.txt"
+      [ -d "${AI_STACK_VENVS}/${v}" ] || { ais_row "venv ${v}" "ABSENT" "${C_DIM}" "scripts/20-setup-python-venvs.sh"; continue; }
+      attendu="$(ais_lock_fingerprint "${lock_f}" 2>/dev/null || true)"
+      present="$(cat "${AI_STACK_VENVS}/${v}/.ai-stack-lock" 2>/dev/null || true)"
+      if [ -n "${attendu}" ] && [ "${attendu}" = "${present}" ]; then
+        ais_row "venv ${v}" "À JOUR" "${C_GREEN}" "verrou appliqué"
+      else
+        ais_row "venv ${v}" "PÉRIMÉ" "${C_YELLOW}" "verrou modifié depuis l'installation → update venvs"
+        failures=$(( failures + 1 ))
+      fi
+    done
   fi
 
   # --- Pont conteneurs → hôte ----------------------------------------------
@@ -3980,7 +4083,7 @@ cmd_doctor() {
       # /etc/hosts que compose.yml déclare pour tous les services.
       if docker run --rm \
            --add-host "${CONTAINER_HOST_GATEWAY}:host-gateway" \
-           curlimages/curl:latest \
+           "${DOCTOR_CURL_IMAGE:-curlimages/curl:8.24.0}" \
            -sS --max-time 8 \
            "http://${CONTAINER_HOST_GATEWAY}:${LITELLM_PORT}/health/liveliness" \
            >/dev/null 2>&1; then
@@ -4459,6 +4562,16 @@ cmd_compose() { ais_compose "$@"; }
 
 
 # =============================================================================
+#  BLOC 20bis — COMMANDE : test  (la suite de tests automatiques)
+# =============================================================================
+#  Délègue à tests/run.sh, qui ne demande NI .env NI stack démarrée : la suite
+#  tourne sur un dépôt fraîchement cloné, avant même l'installation — c'est son
+#  intérêt. Familles : statique coherence unitaires integration installation
+#  compose (toutes par défaut). Détail : tests/README.md et ADR-008.
+cmd_test() { bash "${AI_STACK_ROOT}/tests/run.sh" "$@"; }
+
+
+# =============================================================================
 #  BLOC 21 — AIDE
 # =============================================================================
 
@@ -4491,8 +4604,10 @@ ${C_BOLD}MODÈLES LOCAUX${C_RESET}
 ${C_BOLD}MISES À JOUR${C_RESET}
   update all             brew + images + venvs + modèles
   update brew            Paquets Homebrew (avec cleanup)
-  update containers      Images de conteneurs (tags épinglés dans .env)
-  update venvs           Environnements Python
+  update containers      Images de conteneurs du scénario actif (tags épinglés
+                         dans .env) + reconstruction d'ai-bus et ai-bus-mcp
+  update venvs           Réinstalle les venvs DEPUIS LEURS VERROUS (empreintes)
+  update lock [cible…]   Recalcule les verrous, délai de carence de 7 jours
   update ollama          Binaire Ollama (avec redémarrage du service)
 
 ${C_BOLD}RESSOURCES ET MÉMOIRE${C_RESET}
@@ -4534,7 +4649,7 @@ ${C_BOLD}INSTALLATION ET DIAGNOSTIC${C_RESET}
   install-logrotate      Installe la configuration newsyslog
   doctor [all|deps|net|llm|bus|audio|rerank|mem|cloud|config|guard]
                          Diagnostic de bout en bout
-  doctor config          33 contrôles de cohérence, PROXY ÉTEINT — attrape la
+  doctor config          35 contrôles de cohérence, PROXY ÉTEINT — attrape la
                          famille de pannes qui laisse tous les voyants au vert
   doctor guard           22 tests du garde-fou de contexte, hors LiteLLM.
                          Premier geste quand « les réponses se sont dégradées »
@@ -4548,6 +4663,13 @@ ${C_BOLD}INSTALLATION ET DIAGNOSTIC${C_RESET}
   backup                 Sauvegarde configuration + état
   compose <args…>        Passe-plat vers docker compose
 
+TESTS AUTOMATIQUES (sans .env ni stack démarrée)
+  test                   Toute la suite : statique, cohérence, unitaires,
+                         intégration, installation simulée, compose
+  test installation      00-bootstrap.sh rejoué dans un macOS simulé
+  test unitaires         Bus de capacités et façade MCP
+  test integration       config.yaml contre la vraie bibliothèque LiteLLM
+
 ${C_BOLD}OPTIONS GLOBALES${C_RESET}
   --yes, -y              Confirme automatiquement (usage non interactif)
   --debug                Journalisation détaillée
@@ -4557,7 +4679,7 @@ ${C_BOLD}OPTIONS GLOBALES${C_RESET}
 
 ${C_BOLD}EXEMPLES${C_RESET}
   ai-manager.sh start all
-  ai-manager.sh models pull qwen3:14b
+  ai-manager.sh models pull qwen3.5:9b
   ai-manager.sh profile heavy
   ai-manager.sh context cost 64k
   ai-manager.sh doctor net
@@ -4591,7 +4713,7 @@ main() {
   # Les commandes qui manipulent l'infrastructure exigent .env ; `help`,
   # `version` et `secrets init` doivent fonctionner sans.
   case "${command}" in
-    help|--help|-h|version|--version|-v|secrets) : ;;
+    help|--help|-h|version|--version|-v|secrets|test|tests) : ;;
     *)
       [ -f "${AI_STACK_ROOT}/.env" ] || ais_die 78 \
         "Configuration absente : ${AI_STACK_ROOT}/.env
@@ -4622,6 +4744,7 @@ main() {
     install-logrotate)  cmd_install_logrotate ;;
     backup)             cmd_backup "$@" ;;
     compose|dc)         cmd_compose "$@" ;;
+    test|tests)         cmd_test "$@" ;;
     help|--help|-h)     cmd_help ;;
     version|--version|-v)
       printf 'ai-manager %s\n' "${AI_MANAGER_VERSION}"

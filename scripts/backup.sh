@@ -27,7 +27,7 @@
 #    logs/             par définition jetables
 #
 #  EXCLUS (dérivé ou transitoire — déclaré dans BACKUP_EXCLUDE_DATA) :
-#    data/redis        cache LiteLLM, se reconstruit au premier appel
+#    data/valkey       cache LiteLLM, se reconstruit au premier appel
 #    data/meilisearch  index dérivé de MongoDB, se réindexe
 #    sandbox           sas d'échange des agents ; ⚠ un résultat laissé dans
 #                      sandbox/out n'est PAS dans l'archive

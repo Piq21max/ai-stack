@@ -1,6 +1,8 @@
 # ai-stack
 
-**Stack IA locale pour Mac Mini M4 Pro (64 Go) — hybride bare-metal / conteneurs, Zero-Trust, 100 % open source.**
+**Stack IA locale pour Mac Mini M4 Pro (64 Go) — hybride bare-metal / conteneurs, Zero-Trust, open source, sans abonnement.**
+
+Version **1.8.0** — 12 décembre 2026 · [journal des changements](CHANGELOG.md) · [migration depuis 1.7](docs/MIGRATION-v1.8.md) · [rapport de relecture](docs/revue/RELECTURE-v1.8.0.md)
 
 Multi-modèle et multi-usage : **LLM, RAG et IA agentique**, sur du **texte, des images, de l'audio et des fichiers** — et sur leurs croisements. Toute capacité est appelable par n'importe quel client, humain comme agent.
 
@@ -11,19 +13,25 @@ La documentation d'architecture complète est dans **[`docs/ARCHITECTURE.md`](do
 ## Installation
 
 ```bash
-cd ~ && tar -xzf ai-stack.tar.gz
-chmod +x ~/ai-stack/ai-manager.sh ~/ai-stack/scripts/*.sh
+git clone https://github.com/Piq21max/ai-stack.git ~/ai-stack
+~/ai-stack/ai-manager.sh test            # facultatif : la suite complète, sans rien installer
 ~/ai-stack/scripts/00-bootstrap.sh
 ```
 
 Onze étapes, 20 à 60 minutes, confirmation demandée aux points sensibles.
+`00-bootstrap.sh --sans-demarrage` s'arrête après la configuration (étapes 1 à 8),
+sans rien démarrer ni télécharger de modèle.
+
+**Toutes les dépendances Python s'installent depuis des verrous** (versions
+exactes, empreintes SHA-256, délai de carence de 7 jours) — voir l'ADR-007.
 
 ## Premières commandes
 
 ```bash
 cd ~/ai-stack
 ./ai-manager.sh help          # carte complète des commandes
-./ai-manager.sh doctor config # 33 contrôles entre les fichiers — AVANT de démarrer
+./ai-manager.sh test          # la suite de tests automatiques (aucun service requis)
+./ai-manager.sh doctor config # 35 contrôles entre les fichiers — AVANT de démarrer
 ./ai-manager.sh status        # tableau de bord
 ./ai-manager.sh doctor        # diagnostic de bout en bout, stack allumée
 ```
@@ -60,7 +68,7 @@ ai status
 | | Collector | `8888` | 📦 interne au conteneur |
 | **Bases** | Qdrant | `6333` | 📦 réseau interne |
 | | PostgreSQL | `5432` | 📦 conteneur |
-| | Redis | `6379` | 📦 conteneur |
+| | Valkey (cache, protocole Redis) | `6379` | 📦 conteneur |
 | | n8n | `5678` | 📦 à la demande |
 | | CrewAI | — | ⚡ déclenché par événement |
 | **Outils** | SearXNG | `8181` | 📦 à la demande |
@@ -76,7 +84,7 @@ Tout écoute sur `127.0.0.1`. L'accès distant passe par Tailscale, sans ouvrir 
 
 Le choix de l'interface de chat tient dans **une variable**, et rien d'autre ne
 bouge : les six briques partagées — LiteLLM, le bus de capacités, AnythingLLM,
-Qdrant, PostgreSQL, Redis — sont identiques dans les deux cas.
+Qdrant, PostgreSQL, Valkey — sont identiques dans les deux cas.
 
 ```bash
 AI_STACK_UI="openwebui"   # scénario A (défaut)
@@ -108,18 +116,20 @@ recouvrement).
 ├── ai-manager.sh      ★ tour de contrôle
 ├── bin/lib/           bibliothèque Bash
 ├── conf/              configurations (litellm, launchd, newsyslog, searxng…)
+│   └── python/        ★ dépendances des venvs : *.in + verrous à empreintes
 ├── compose/           compose.yml + compose.librechat.yml (scénario B)
 ├── services/ai-bus/   ★ bus de capacités : RAG, image, audio, fichiers, web
 ├── services/ai-bus-mcp/  façade MCP du bus, pour LibreChat (scénario B)
 ├── data/              volumes persistants
 ├── logs/              journaux (rotation à 3 niveaux)
 ├── runtime/           PID, verrous
-├── scripts/           installation et démarrage
+├── scripts/           installation, démarrage, lock-deps.sh (verrous)
+├── tests/             ★ suite de tests : unitaires, intégration, installation simulée
 ├── venvs/             5 environnements Python isolés
 ├── agents/            inbox/ surveillé par launchd
 ├── sandbox/           seul répertoire écrivable par les agents
 ├── backups/           archives (mode 600)
-└── docs/              ARCHITECTURE.md + adr/ (les six décisions d'architecture)
+└── docs/              ARCHITECTURE.md, adr/ (dix décisions), MIGRATION-v1.8.md, revue/
 ```
 
 ---
@@ -135,7 +145,9 @@ recouvrement).
 
 Corollaire du n°2, appris à nos dépens : **un garde-fou se pose dans la passerelle, pas dans un client.** Le filtre de contexte protégeait le seul Open WebUI ; il vit désormais dans LiteLLM et couvre les cinq clients.
 
-Second corollaire, ajouté en v1.4 avec l'ouverture à neuf fournisseurs cloud : **un garde-fou qui ne peut pas échouer ne garde rien.** Quand LiteLLM ignore le prix d'un modèle, il ne refuse pas l'appel — il compte la dépense à zéro. L'enveloppe ne descend jamais, la dégradation vers le local ne se déclenche jamais, et le tableau de bord affiche 0,00 $ pendant que le fournisseur facture. Tout le dispositif reste visiblement en place et aucune pièce ne fonctionne. D'où un prix déclaré sur chaque déploiement payant, et `ai-manager.sh cloud pricing` pour le vérifier.
+Second corollaire, ajouté en v1.4 avec l'ouverture à neuf fournisseurs cloud : **un garde-fou qui ne peut pas échouer ne garde rien.** Quand LiteLLM ignore le prix d'un modèle, il ne refuse pas l'appel — il compte la dépense à zéro. L'enveloppe ne descend jamais, la dégradation vers le local ne se déclenche jamais, et le tableau de bord affiche 0,00 $ pendant que le fournisseur facture. Tout le dispositif reste visiblement en place et aucune pièce ne fonctionne. D'où un prix déclaré sur chaque déploiement payant — sauf OpenRouter, qui renvoie lui-même le coût exact de chaque appel — et `ai-manager.sh cloud pricing` pour le vérifier.
+
+Troisième corollaire, ajouté en v1.8 : **un réglage qu'aucune bibliothèque ne lit est un garde-fou qui ne peut pas échouer.** La relecture en a trouvé neuf, chacun éteignant une fonction sans un message — recherche web, ingestion documentaire, politique de tentatives, outils MCP de LibreChat… D'où une suite de tests qui confronte la configuration aux **vraies** bibliothèques installées, et une installation rejouée dans un macOS simulé.
 
 ---
 
@@ -162,6 +174,9 @@ ai-manager.sh doctor librechat --deep   # + ce que seule la machine réelle peut
                                         #   (tags d'images, construction, mongodump)
 ai-manager.sh prune               # récupérer de l'espace SSD
 ai-manager.sh backup              # sauvegarder l'essentiel (~200 Mo)
+ai-manager.sh test                # tests automatiques (statique → installation simulée)
+ai-manager.sh update lock         # recalculer les verrous de dépendances (carence 7 j)
+ai-manager.sh update venvs        # réinstaller les venvs depuis leurs verrous
 ```
 
 ---
@@ -170,10 +185,19 @@ ai-manager.sh backup              # sauvegarder l'essentiel (~200 Mo)
 
 Ce dépôt est publié sous **licence MIT** — voir [`LICENSE`](LICENSE).
 
-Les composants tiers que la stack assemble restent sous leurs licences
-respectives, toutes permissives : Apache 2.0, MIT ou BSD. Aucune dépendance à
-Docker Desktop ni à aucun logiciel dont l'usage professionnel exige un
-abonnement.
+Les composants tiers restent sous leurs licences respectives. **Aucun n'exige
+d'abonnement** pour cet usage, et aucun ne dépend de Docker Desktop. Le cœur
+est open source (OSI) — Apache 2.0, MIT ou BSD pour l'essentiel, AGPL pour
+SearXNG, GPL pour ComfyUI — **avec trois exceptions assumées et documentées** :
+
+| Composant | Licence | Pourquoi on le garde |
+|---|---|---|
+| n8n | *Sustainable Use License* (fair-code) | usage interne et personnel pleinement autorisé |
+| MongoDB (scénario B) | SSPL | imposé par LibreChat ; scénario optionnel |
+| Open WebUI | BSD-3 + clause de marque | sans effet sous 50 utilisateurs ; LibreChat (MIT) en alternative |
+
+La v1.7 affirmait « toutes permissives » : c'était faux. Redis 8 (AGPL/SSPL)
+a été remplacé par **Valkey** (BSD-3). Inventaire complet : **ADR-009**.
 
 ---
 
@@ -185,9 +209,12 @@ n'y a pas de sous-dossier à déplacer.
 | | |
 |---|---|
 | racine | `ai-manager.sh`, `.env.example`, `bin/`, `compose/`, `conf/`, `scripts/`, `services/`, `agents/` |
-| `docs/` | `ARCHITECTURE.md`, les six ADR, les schémas du scénario B |
+| `docs/` | `ARCHITECTURE.md`, les dix ADR, la migration v1.8, le rapport de relecture, les schémas du scénario B |
+| `tests/` | la suite de tests automatiques — `ai-manager.sh test` |
+| `.github/workflows/` | intégration continue (dont l'installation simulée sur macOS arm64) et CodeQL |
 | `livraison/` | présentation, PDF des schémas, page web — **générés**, avec leurs outils dans `livraison/outils/` |
 
 Les répertoires `data/`, `logs/`, `runtime/`, `venvs/`, `sandbox/` et
 `backups/` ne portent que leurs `.gitkeep` : leur contenu est exclu par le
-`.gitignore`, avec `.env` et `secrets/`.
+`.gitignore`, avec `.env` et `secrets/`. Signaler une vulnérabilité :
+[`SECURITY.md`](SECURITY.md).

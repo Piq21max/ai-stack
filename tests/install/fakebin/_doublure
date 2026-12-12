@@ -1,0 +1,224 @@
+#!/usr/bin/env bash
+# =============================================================================
+#  ai-stack — DOUBLURE DES COMMANDES SYSTÈME POUR LA SIMULATION D'INSTALLATION
+#  Fichier : tests/install/fakebin/_doublure
+# =============================================================================
+#
+#  Chaque commande que l'installation appelle sur macOS (brew, launchctl,
+#  sysctl, colima, docker, uv…) est un lien symbolique vers CE script. Il
+#  regarde sous quel nom il a été appelé, consigne l'appel dans $SIM_LOG, puis
+#  imite le comportement utile à l'installation — ni plus, ni moins.
+#
+#  CE QUE LA SIMULATION PROUVE, ET CE QU'ELLE NE PROUVE PAS
+#  --------------------------------------------------------
+#  Elle exécute les VRAIS scripts de la stack, ligne à ligne, avec Bash : la
+#  logique d'installation (ordre des étapes, fichiers générés, permissions,
+#  secrets, plists, rotation des journaux, verrous de dépendances) est donc
+#  réellement éprouvée. Ce qu'elle ne prouve pas : qu'Homebrew, launchd ou
+#  Metal se comportent comme leurs doublures. Ces points-là relèvent de
+#  `ai-manager.sh doctor` sur la machine réelle — et de la tâche
+#  « installation macOS » de la CI, qui rejoue cette simulation sur un vrai
+#  macOS arm64 (Bash 3.2, BSD sed, BSD date).
+#
+#  Variables fournies par le banc (tests/install/simulate-install.sh) :
+#    SIM_ROOT   racine où sont redirigés /etc et /Library
+#    SIM_LOG    journal des appels (une ligne par appel)
+#    SIM_DOCKER_UP=1   « le démon Docker répond »
+# =============================================================================
+
+set -u
+nom="$(basename "$0")"
+printf '%s' "${nom}" >> "${SIM_LOG:?SIM_LOG non défini}"
+printf ' %q' "$@" >> "${SIM_LOG}"
+printf '\n' >> "${SIM_LOG}"
+
+# Chemins système redirigés vers la racine simulée.
+reloge() {
+  case "${1}" in
+    /etc/*|/Library/*|/usr/local/bin/*) printf '%s%s' "${SIM_ROOT}" "${1}" ;;
+    *) printf '%s' "${1}" ;;
+  esac
+}
+
+case "${nom}" in
+
+  uname)
+    case "${1:-}" in
+      -s) echo Darwin ;;
+      -m) echo arm64 ;;
+      -r) echo 25.1.0 ;;
+      *)  exec /usr/bin/uname "$@" ;;
+    esac ;;
+
+  sw_vers)
+    case "${1:-}" in
+      -productVersion) echo 26.1 ;;
+      -buildVersion)   echo 25B78 ;;
+      *) printf 'ProductName:\tmacOS\nProductVersion:\t26.1\n' ;;
+    esac ;;
+
+  brew)
+    case "${1:-}" in
+      --prefix) echo "${SIM_ROOT}/opt/homebrew" ;;
+      list)     exit 1 ;;                       # rien d'installé au départ
+      *)        exit 0 ;;                       # install, update, upgrade…
+    esac ;;
+
+  docker)
+    case "${1:-} ${2:-}" in
+      "compose version")
+        # ⭐ Reproduit le piège réel : le greffon n'est visible QUE si
+        #    ~/.docker/config.json déclare son répertoire.
+        if grep -q cliPluginsExtraDirs "${HOME}/.docker/config.json" 2>/dev/null; then
+          [ "${3:-}" = "--short" ] && echo 2.40.0 || echo "Docker Compose version v2.40.0"
+          exit 0
+        fi
+        echo "docker: 'compose' is not a docker command." >&2; exit 1 ;;
+      "info "*) [ "${SIM_DOCKER_UP:-0}" = 1 ] && exit 0 || exit 1 ;;
+      *) exit 0 ;;
+    esac ;;
+
+  sudo)
+    # Options de sudo lui-même (-v, -n, -k) : rien à faire.
+    while [ $# -gt 0 ]; do
+      case "${1}" in -v|-k) exit 0 ;; -n|-E|-H) shift ;; *) break ;; esac
+    done
+    cmd="${1:-}"; shift || true
+    args=()
+    for a in "$@"; do args+=("$(reloge "${a}")"); done
+    case "${cmd}" in
+      chown) exit 0 ;;                              # root:wheel n'existe pas ici
+      launchctl|newsyslog|sysctl|softwareupdate|tailscale|brew)
+        exec "$(dirname "$0")/${cmd}" "${args[@]+"${args[@]}"}" ;;
+      cp|install|tee|mv|ln)
+        # Le dernier argument est la destination : on crée son répertoire.
+        last="${args[$(( ${#args[@]} - 1 ))]}"
+        case "${last}" in "${SIM_ROOT}"/*) mkdir -p "$(dirname "${last}")" ;; esac
+        exec "${cmd}" "${args[@]}" ;;
+      *) exec "${cmd}" "${args[@]+"${args[@]}"}" ;;
+    esac ;;
+
+  sysctl)
+    case "${*}" in
+      *-w*) exit 0 ;;
+      *iogpu.wired_limit_mb*) echo 0 ;;
+      *debug.iogpu.wired_limit*) exit 1 ;;
+      *hw.memsize*) echo 68719476736 ;;
+      *hw.ncpu*|*hw.logicalcpu*) echo 14 ;;
+      *) echo 0 ;;
+    esac ;;
+
+  plutil)
+    # -lint : VRAIE validation du XML des plists, par plistlib.
+    if [ "${1:-}" = "-lint" ]; then
+      python3 -c 'import plistlib,sys; plistlib.load(open(sys.argv[1],"rb"))' "${2}" \
+        && { echo "${2}: OK"; exit 0; } \
+        || { echo "${2}: invalide" >&2; exit 1; }
+    fi
+    exit 0 ;;
+
+  newsyslog)
+    # -n : contrôle de syntaxe. On vérifie la forme de chaque ligne utile :
+    # chemin absolu, propriétaire, mode, nombre, taille, horaire, drapeaux.
+    f=""; prev=""
+    for a in "$@"; do [ "${prev}" = "-f" ] && f="${a}"; prev="${a}"; done
+    if [ -n "${f}" ] && [ -f "${f}" ]; then
+      if ! grep -vE '^[[:space:]]*(#|$)' "${f}" \
+           | awk 'NF < 6 || $1 !~ /^\// { bad=1 } END { exit bad }'; then
+        echo "newsyslog: malformed line in ${f}" >&2; exit 1
+      fi
+      # En mode -n -v, le vrai newsyslog décrit chaque règle qu'il évaluerait :
+      #   /chemin/journal <5Z>: size (Kb): 0 [10240] --> skipping
+      # 40-setup-logrotate.sh vérifie que ces lignes citent bien logs/.
+      case " $* " in *" -n "*)
+        grep -vE '^[[:space:]]*(#|$)' "${f}" \
+          | awk '{ printf "%s <%s%s>: size (Kb): 0 [%s] --> skipping\n", $1, $4, $7, $5 }' ;;
+      esac
+      exit 0
+    fi
+    exit 0 ;;
+
+  launchctl)
+    # État minimal de launchd : bootstrap charge, bootout décharge, list liste.
+    # Sans état, la vérification finale de 30-setup-launchd.sh — qui exige de
+    # voir chaque service dans `launchctl list` — échouerait à juste titre.
+    etat="${SIM_ROOT}/launchd.etat"; touch "${etat}"
+    case "${1:-}" in
+      bootstrap) lbl="$(basename "${3:-}" .plist)"
+                 grep -qx "${lbl}" "${etat}" || echo "${lbl}" >> "${etat}" ;;
+      bootout)   lbl="${2##*/}"; grep -vx "${lbl}" "${etat}" > "${etat}.n" || true
+                 mv "${etat}.n" "${etat}" ;;
+      list)      while IFS= read -r lbl; do printf -- '-\t0\t%s\n' "${lbl}"; done < "${etat}" ;;
+    esac
+    exit 0 ;;
+
+  pgrep) exit 0 ;;                                  # Rosetta « présente »
+
+  ollama)
+    case "${1:-}" in
+      --version|-v) echo "ollama version is 0.40.22" ;;
+      list) printf 'NAME\tID\tSIZE\tMODIFIED\n' ;;
+    esac
+    exit 0 ;;
+
+  uv)
+    case "${1:-} ${2:-}" in
+      "venv "*|"venv")
+        # uv venv --python X.Y <chemin>
+        py=""; dest=""; prev=""
+        for a in "${@:2}"; do
+          [ "${prev}" = "--python" ] && py="${a}"
+          case "${a}" in --*) ;; *) [ "${prev}" != "--python" ] && dest="${a}" ;; esac
+          prev="${a}"
+        done
+        mkdir -p "${dest}/bin"
+        cat > "${dest}/bin/python" <<PY
+#!/usr/bin/env bash
+# Interpréteur simulé (Python ${py:-3.12}) — voir tests/install/fakebin/_doublure.
+case "\$*" in
+  *sys.version_info*) echo "${py:-3.12}" ;;
+  *torch.backends.mps*) echo "2.15.0" ;;
+  *torch.__version__*) echo "2.15.0" ;;
+  *platform.machine*) echo arm64 ;;
+  --version) echo "Python ${py:-3.12}.12" ;;
+esac
+exit 0
+PY
+        chmod +x "${dest}/bin/python" ;;
+      "pip sync")
+        # Exige --require-hashes et un verrou qui porte bien des empreintes.
+        lock="${*: -1}"
+        case " $* " in *" --require-hashes "*) ;; *)
+          echo "uv (simulé) : installation SANS --require-hashes refusée" >&2; exit 2 ;; esac
+        grep -q -- '--hash=sha256:' "${lock}" || {
+          echo "uv (simulé) : ${lock} ne porte aucune empreinte" >&2; exit 2; }
+        exit 0 ;;
+      *) exit 0 ;;
+    esac ;;
+
+  git)
+    # Seuls le clonage de ComfyUI et sa description d'étiquette sont simulés ;
+    # le dépôt cloné reçoit le requirements.txt de l'étiquette demandée, tel que
+    # recopié dans conf/python/ — c'est-à-dire un amont conforme au verrou.
+    if [ "${1:-}" = "clone" ]; then
+      ref=""; prev=""; dest="${*: -1}"
+      for a in "$@"; do [ "${prev}" = "--branch" ] && ref="${a}"; prev="${a}"; done
+      mkdir -p "${dest}/.git"
+      cp "${AI_STACK_ROOT:?}/conf/python/comfyui-upstream-${ref}.txt" "${dest}/requirements.txt"
+      echo "${ref}" > "${dest}/.git/SIM_REF"
+      exit 0
+    fi
+    if [ "${1:-}" = "-C" ] && [ "${3:-}" = "describe" ]; then
+      cat "${2}/.git/SIM_REF" 2>/dev/null || exit 128
+      exit 0
+    fi
+    exec /usr/bin/git "$@" ;;
+
+  curl)
+    # Par défaut aucun service ne répond. Les scénarios qui simulent LiteLLM
+    # (faux serveur Python) demandent le vrai curl avec SIM_REAL_CURL=1.
+    [ "${SIM_REAL_CURL:-0}" = 1 ] && exec /usr/bin/curl "$@"
+    exit 7 ;;
+
+  *) exit 0 ;;                                      # colima, launchctl, tailscale…
+esac

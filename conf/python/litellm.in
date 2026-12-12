@@ -1,0 +1,5 @@
+litellm[proxy]>=1.106.2,!=1.107.0
+prisma
+psycopg2-binary
+redis
+gunicorn

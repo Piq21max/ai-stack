@@ -1,15 +1,15 @@
 # Stack IA locale — Mac Mini M4 Pro 64 Go
 
-**Architecture de référence — hybride bare-metal / conteneurs, Zero-Trust, 100 % open source**
+**Architecture de référence — hybride bare-metal / conteneurs, Zero-Trust, open source et sans abonnement** (inventaire exact des licences : ADR-009)
 
 | | |
 |---|---|
 | **Cible matérielle** | Mac Mini M4 Pro, 64 Go de mémoire unifiée (48 Go minimum), GPU 16–20 cœurs, bande passante mémoire **273 Go/s** |
 | **Système** | macOS 15 ou supérieur (les commandes `sysctl` diffèrent selon la version — voir §6.3) |
 | **Racine unique** | `~/ai-stack/` — configuration, volumes, bases vectorielles, environnements Python, journaux et outil CLI |
-| **Licence de la pile** | Apache 2.0 / MIT / BSD uniquement. **Aucun composant sous licence commerciale.** |
+| **Licences de la pile** | Open source (OSI) pour tout le cœur — Apache 2.0, MIT, BSD, AGPL (SearXNG), GPL (ComfyUI). **Trois exceptions documentées** : n8n (*Sustainable Use License*, « fair-code »), MongoDB (SSPL, scénario B seulement), Open WebUI (BSD-3 + clause de marque). **Aucun abonnement exigé** pour cet usage. Inventaire et arbitrage : **ADR-009**. |
 | **Portée fonctionnelle** | Multi-modèle et multi-usage : LLM, RAG, IA agentique — sur du **texte, des images, de l'audio et des fichiers**, et sur leurs croisements. |
-| **Version du document** | 1.7.0 — relecture intégrale des deux scénarios (A et B), 33 contrôles de cohérence |
+| **Version du document** | **1.8.0** — relecture et mise à jour intégrales : dépendances verrouillées par empreintes, 9 défauts silencieux corrigés, n8n 3, Valkey, modèles Qwen3.5/3.6, suite de tests automatiques (installation simulée comprise), 35 contrôles de cohérence. Journal : `CHANGELOG.md`. |
 
 ---
 
@@ -34,6 +34,10 @@
 | **004** | n8n 1.x — l'authentification basique n'existe plus | Une protection déclarée qui n'existait pas (§6.6) |
 | **005** | Tout contrôle doit pouvoir échouer | La règle née des deux relectures : 21 défauts d'une même famille pour A, 15 sur 17 pour B — et la 5ᵉ règle qui en découle (§7.6, §8.7) |
 | **006** | Scénario B — LibreChat consomme le bus | Pourquoi son pipeline RAG natif est refusé, et ce que cela coûte (§8) |
+| **007** | Chaîne d'approvisionnement — verrous, empreintes, délai de carence | LiteLLM compromis deux fois sur PyPI en 2026 ; comment la stack s'en protège désormais (§5.9) |
+| **008** | Tests automatiques et installation simulée | Prouver l'installation sans Mac neuf ; ce que la simulation prouve et ce qu'elle ne prouve pas (§7.7) |
+| **009** | Licences — inventaire exact, Redis remplacé par Valkey | La promesse « 100 % permissif » était fausse ; ce qui a été corrigé, ce qui est assumé |
+| **010** | Montées de version majeures de la v1.8 | n8n 1 → 3, Qwen3 → Qwen3.5/3.6, Meilisearch : pourquoi maintenant, et le chemin de migration (§6.6, §2.6) |
 
 ---
 
@@ -82,7 +86,7 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 | **ComfyUI** | `8188` | Bare-metal (venv) | `127.0.0.1` strict | ⭐ **texte ⇢ image** | Génération d'images, PyTorch MPS. À la demande, piloté par le bus. |
 | **Qdrant** | `6333` / `6334` | Conteneur | **réseau interne seul** | — | Base vectorielle. Aucune route Internet (`internal: true`). |
 | **PostgreSQL** | `5432` | Conteneur | `127.0.0.1` | — | État de LiteLLM : budgets, clés virtuelles, historique de dépense. |
-| **Redis** | `6379` | Conteneur | `127.0.0.1` | — | Cache de réponses LiteLLM. Première défense budgétaire. |
+| **Valkey** | `6379` | Conteneur | `127.0.0.1` | — | Cache de réponses LiteLLM (protocole Redis, licence BSD-3 — remplace Redis depuis la v1.8, ADR-009). Première défense budgétaire. |
 | **n8n** | `5678` | Conteneur (à la demande) | `127.0.0.1` | — | Orchestrateur de workflows. Démarrage manuel via CLI. |
 | **SearXNG** | `8181` | Conteneur (à la demande) | `127.0.0.1` | — | Métamoteur de recherche privé. `8080` étant pris, décalé sur `8181`. |
 | **Colima** | — | VM | — | — | Runtime de conteneurs. Remplace Docker Desktop. |
@@ -101,7 +105,7 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 | **Routage des jetons** | LiteLLM Proxy | Point d'entrée unique pour tout ce qui se compte en jetons — y compris STT et TTS, déclarés comme des modèles à part entière. Traduction de protocole, routage par alias, arbitrage entre les deux voies, enveloppe budgétaire par client, dégradation automatique, clés virtuelles. |
 | **Routage des capacités** | **ai-bus** (FastAPI/OpenAPI), `mcpo` | ⭐ Le pendant de LiteLLM pour ce qui n'est pas un jeton : recherche documentaire, ingestion, génération d'image, transcription, synthèse, lecture de fichiers, recherche web. Une capacité écrite une fois, disponible partout (§3.2). |
 | **Interfaces** | Open WebUI, AnythingLLM | Surfaces humaines. Open WebUI pour le dialogue courant — texte, image et voix — AnythingLLM pour le travail documentaire cloisonné par workspace. |
-| **Bases de données** | Qdrant, PostgreSQL, Redis | Qdrant : index vectoriel du RAG. PostgreSQL : état financier de la passerelle. Redis : cache de réponses. Toutes trois conteneurisées, sur réseau interne. |
+| **Bases de données** | Qdrant, PostgreSQL, Valkey | Qdrant : index vectoriel du RAG. PostgreSQL : état financier de la passerelle. Valkey : cache de réponses. Toutes trois conteneurisées, sur réseau interne. |
 | **Orchestration** | n8n, CrewAI/LangChain + launchd | Deux modèles d'exécution complémentaires : workflow persistant et déclenchement par événement système. **Les deux consomment le même bus**, donc les mêmes capacités. |
 | **Garde-fous d'exécution** | hook LiteLLM `context_guard` | Troncature d'historique et plafond de volume, appliqués **dans la passerelle**, donc à tous les clients à la fois. A remplacé Open WebUI Pipelines (§4.7). |
 | **Runtime & supervision** | Colima, launchd, `ai-manager.sh` | Colima héberge les conteneurs. launchd supervise les processus natifs. Le CLI unifie les trois mondes. |
@@ -124,6 +128,10 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 │       └── common.sh                       bibliothèque Bash : logs, PID, sondes réseau
 │
 ├── conf/                                ← CONFIGURATIONS — versionnable, sauvegardé
+│   ├── python/                          ★ dépendances des 5 venvs (v1.8, ADR-007)
+│   │   ├── <venv>.in                       ce que l'on veut — seul fichier édité
+│   │   ├── <venv>.lock.txt                 versions exactes + empreintes SHA-256
+│   │   └── comfyui-upstream-<tag>.txt      requirements.txt de l'étiquette ComfyUI
 │   ├── litellm/
 │   │   ├── config.yaml                  ★ routage, replis, budgets, clés virtuelles
 │   │   └── hooks/
@@ -154,7 +162,8 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 │   └── ai-bus/                          ★ BUS DE CAPACITÉS — le décloisonneur (§3.2)
 │       ├── app.py                          9 routes : RAG, image, audio, fichiers, web
 │       ├── Dockerfile                       image construite à la volée par compose
-│       └── requirements.txt                 fastapi, httpx, pydantic — rien d'autre
+│       ├── requirements.in                  fastapi, httpx, pydantic — rien d'autre
+│       └── requirements.lock.txt            versions exactes + empreintes SHA-256 (ADR-007)
 │
 ├── data/                                ← VOLUMES PERSISTANTS (bind mounts, pas de volumes nommés)
 │   ├── ollama/models/                      ⛔ EXCLU des sauvegardes — retéléchargeable, ~100–400 Go
@@ -168,7 +177,7 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 │   │   └── hotdir/                         dépôt à chaud : tout fichier ici est ingéré
 │   ├── n8n/                             ✔ SAUVEGARDÉ — workflows et credentials chiffrés
 │   ├── postgres/                        ✔ SAUVEGARDÉ — budgets, clés, dépense
-│   ├── redis/                              cache, jetable par nature
+│   ├── valkey/                             cache, jetable par nature
 │   └── comfyui/
 │       ├── src/                            dépôt git ComfyUI (reclonable)
 │       ├── models/                      ⛔ EXCLU — checkpoints de diffusion
@@ -187,7 +196,8 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 ├── scripts/                             ← INSTALLATION ET DÉMARRAGE
 │   ├── 00-bootstrap.sh                     installation complète en 11 étapes
 │   ├── 10-install-brew-packages.sh         paquets système, chacun justifié
-│   ├── 20-setup-python-venvs.sh            5 venvs isolés + clonage ComfyUI
+│   ├── 20-setup-python-venvs.sh            5 venvs depuis leurs verrous + ComfyUI épinglé
+│   ├── lock-deps.sh                     ★ recalcule les verrous (délai de carence 7 j)
 │   ├── 30-setup-launchd.sh                 substitution + bootstrap des plists
 │   ├── 40-setup-logrotate.sh               newsyslog + vérification des log-opts
 │   ├── start-ollama.sh                     ⚡ bare-metal
@@ -200,8 +210,15 @@ Base imposée complétée. La colonne **Mode** est la conséquence directe du pr
 │   ├── host-bridge-relay.sh                relais socat de secours conteneurs→hôte
 │   └── backup.sh                           sauvegarde sélective + pg_dump
 │
+├── tests/                               ← SUITE DE TESTS AUTOMATIQUES (v1.8, ADR-008)
+│   ├── run.sh                              lanceur unique : ai-manager.sh test
+│   ├── unit/                               bus de capacités, façade MCP (pytest)
+│   ├── integration/                        config.yaml contre la vraie bibliothèque LiteLLM
+│   ├── install/                            installation rejouée dans un macOS simulé
+│   └── requirements.lock.txt               versions des verrous de la stack, empreintes
+│
 ├── venvs/                               ← ENVIRONNEMENTS PYTHON ISOLÉS (5, volontairement)
-│   ├── litellm/                            fastapi, prisma, redis
+│   ├── litellm/                            litellm[proxy], prisma, client redis (pour Valkey)
 │   ├── mlx/                                mlx, mlx-lm
 │   ├── audio/                              mlx-audio (mlx + torch audio) — séparé de mlx/
 │   │                                       car ses dépendances entrent en conflit
@@ -350,7 +367,7 @@ Les quatre couches se lisent de haut en bas : qui appelle, qui orchestre, qui ar
         │            │ 1. clé autorisée pour ce modèle ?      → sinon 401│     │
         │            │ 2. enveloppe du client sur CE modèle ? → sinon    │     │
         │            │    budget_fallbacks → équivalent local           │     │
-        │            │ 3. réponse identique en cache Redis ?  → 0 appel  │     │
+        │            │ 3. réponse identique en cache Valkey ? → 0 appel  │     │
         │            │ 4. contexte tient dans la fenêtre ?               │     │
         │            │ 5. backend vivant ?                               │     │
         │            └──────────────────────────────────────────────────┘     │
@@ -392,7 +409,7 @@ Les quatre couches se lisent de haut en bas : qui appelle, qui orchestre, qui ar
   └──────┬───────┘ └──────┬───────┘ └──────┬───────┘   └────┬─────┘ └────┬─────┘
          │                │                │                │            │
   ┌──────┴───────┐ ┌──────┴───────┐        │                │       ┌────┴─────┐
-  │  mlx-audio   │ │   ComfyUI    │        │                │       │  Redis   │
+  │  mlx-audio   │ │   ComfyUI    │        │                │       │  Valkey  │
   │    :8083     │ │    :8188     │        │                │       │  :6379   │
   │              │ │              │        │                │       │  cache   │
   │ ⭐ STT + TTS  │ │ ⭐ diffusion  │        │                │       └──────────┘
@@ -513,7 +530,7 @@ colima start --profile aistack \
 | **AnythingLLM** | 📦 Conteneur | Idem. Embarque son collecteur sur `:8888` en interne. |
 | **ai-bus** | 📦 Conteneur | **Ne fait aucune inférence** — il orchestre des appels HTTP. Aucun besoin de Metal, donc aucune raison de rester natif. Et le conteneuriser est ce qui **préserve l'isolation de Qdrant** (§3.2) : le contraire obligerait à publier la base sur l'hôte. |
 | **Qdrant** | 📦 Conteneur | Binaire Rust, aucun besoin GPU. Isolé sur réseau `internal: true`. |
-| **PostgreSQL / Redis** | 📦 Conteneur | Bases standard. Conteneuriser évite de polluer macOS avec des services système. |
+| **PostgreSQL / Valkey** | 📦 Conteneur | Bases standard. Conteneuriser évite de polluer macOS avec des services système. |
 | **n8n** | 📦 Conteneur, à la demande | 400 Mo – 1 Go au repos pour un usage occasionnel : ne doit pas tourner en permanence. |
 | **SearXNG** | 📦 Conteneur, à la demande | Service d'appoint. |
 
@@ -660,16 +677,34 @@ La génération est **limitée par la bande passante mémoire** : chaque jeton p
 
 Le traitement du prompt (*prefill*), lui, est **limité par le calcul** : comptez 200 à 600 j/s selon la taille du modèle. Un prompt de 10 000 jetons prend donc 15 à 50 secondes avant le premier mot — d'où l'importance du reranking (§3), qui réduit drastiquement le volume injecté.
 
+### Le catalogue v1.8 — Qwen3.5 et Qwen3.6
+
+Les tables ci-dessus raisonnent par taille et valent pour toute famille. Le catalogue livré a changé en v1.8 (ADR-010) : **Qwen3.5** (février 2026) et **Qwen3.6**, sous Apache 2.0, toutes vérifiées sur la bibliothèque Ollama le 12 décembre 2026. Deux propriétés de ces familles changent le dimensionnement :
+
+- **Toutes sont multimodales** (texte + image). La voie `local-vision` n'exige plus de modèle à part : elle réutilise celui de `local-chat`, déjà chargé — **0 Go de plus, aucun rechargement**. Avec `OLLAMA_MAX_LOADED_MODELS=1`, c'est un changement d'expérience autant que de mémoire : passer d'une question à une capture d'écran ne décharge plus rien.
+- **Leur attention est hybride** : une couche sur quatre seulement conserve un cache clés/valeurs. À fenêtre égale, le KV cache pèse **environ quatre fois moins** que dans la table ci-dessus. `ai-manager.sh context` applique ce facteur (fonction `ais_kv_family_factor`) ; sans lui, il dissuaderait d'élargir une fenêtre qui ne coûte presque rien.
+
+| Alias | Modèle Ollama | Poids (Q4_K_M) | KV 32k (q8_0) | Notes |
+|---|---|---|---|---|
+| `local-fast` | `qwen3.5:4b` | 3,4 Go | ~0,3 Go | réflexe |
+| `local-chat` | `qwen3.5:9b` | 6,6 Go | ~0,6 Go | **défaut** — plus léger que l'ancien 14B, plus récent |
+| `local-vision` | `qwen3.5:9b` | **0 Go de plus** | — | même modèle que `local-chat` |
+| `local-smart` | `qwen3.6:27b` | 17 Go | ~0,9 Go | dense, le plus capable des locaux |
+| `local-moe` | `qwen3.6:35b-a3b` | 24 Go | ~0,9 Go | ⭐ 3 milliards de paramètres actifs |
+| `local-code` | `qwen3.6:27b-coding` | 18 Go | ~0,9 Go | variante « coding » avec décodage spéculatif |
+
+> **Ollama 0.30 au minimum.** Ces familles exigent un Ollama récent ; `start-ollama.sh` avertit si le binaire est plus ancien que `OLLAMA_MIN_VERSION`.
+
 ### Attribution recommandée pour une stack polyvalente
 
 | Alias LiteLLM | Taille | Quant. | Rôle |
 |---|---|---|---|
 | `local-fast` | 4B | Q4 | Classification, titres, reformulation, routage |
-| `local-chat` | 14B | Q4 | **Défaut**. Conversation, RAG, synthèse |
-| `local-moe` | 30B-A3B | Q4 | ⭐ Meilleur compromis qualité/vitesse de la table |
-| `local-smart` | 32B | Q4 | Raisonnement lourd, sollicité explicitement |
-| `local-code` | 14B code | Q4 | Complétion, refactoring, revue |
-| `local-vision` | 7B VL | Q4 | Captures d'écran, schémas, OCR |
+| `local-chat` | 9B multimodal | Q4 | **Défaut**. Conversation, RAG, synthèse, images |
+| `local-moe` | 35B-A3B | Q4 | ⭐ Meilleur compromis qualité/vitesse de la table |
+| `local-smart` | 27B dense | Q4 | Raisonnement lourd, sollicité explicitement |
+| `local-code` | 27B « coding » | Q4 | Complétion, refactoring, revue |
+| `local-vision` | = `local-chat` | Q4 | Captures d'écran, schémas, OCR — sans modèle supplémentaire |
 | `local-embed` | bge-m3 | f16 | Vectorisation multilingue (1024 dim) |
 | `local-rerank` | bge-reranker-v2-m3 | Q8 | Cross-encodeur, ~700 Mo |
 | `local-stt` | whisper-large-v3-turbo | 4-bit MLX | Transcription multilingue, ~1,6 Go, à la demande |
@@ -1138,7 +1173,7 @@ Aucun client ne connaît le nom d'un modèle réel. Ils ne manipulent que des **
 ```
     CLIENT                    LITELLM                     BACKEND RÉEL
   ────────────              ───────────                 ───────────────
-  "local-chat"     ──────▶  alias public       ──────▶  ollama_chat/qwen3:14b
+  "local-chat"     ──────▶  alias public       ──────▶  ollama_chat/qwen3.5:9b
   "local-embed"    ──────▶  alias public       ──────▶  ollama/bge-m3
   "local-stt"      ──────▶  alias public       ──────▶  mlx-audio /transcriptions
   "local-tts"      ──────▶  alias public       ──────▶  mlx-audio /speech
@@ -1176,7 +1211,7 @@ Plusieurs entrées de `model_list` peuvent partager le même `model_name`. LiteL
 **Le bénéfice est concret.** Changer le modèle de conversation par défaut se fait en éditant **une ligne** de `.env` :
 
 ```bash
-OLLAMA_MODEL_CHAT="qwen3:14b"     →     OLLAMA_MODEL_CHAT="mistral-small:24b"
+OLLAMA_MODEL_CHAT="qwen3.5:9b"    →     OLLAMA_MODEL_CHAT="qwen3.5:27b"
 ai-manager.sh restart litellm
 ```
 
@@ -1237,7 +1272,9 @@ Le principe n°5 (« une seule source de vérité ») veut que rien ne soit cod�
 
 Les conséquences s'enchaînent en silence : l'enveloppe du client ne descend jamais → `budget_fallbacks` ne se déclenche jamais → le garde-fou global n'est jamais atteint → `ai-manager.sh budget` affiche 0,00 $ pendant que le fournisseur facture. **Un modèle sans prix déclaré est un modèle à budget illimité, et rien ne le signale.** C'est le seul chemin, dans cette architecture, vers une dépense non maîtrisée.
 
-Il faut donc déclarer le prix de tout déploiement dont LiteLLM ne connaît pas la grille — c'est-à-dire tous, sauf OpenRouter.
+Il faut donc déclarer le prix de tout déploiement qui ne rapporte pas lui-même son coût — c'est-à-dire tous, sauf OpenRouter.
+
+> **Correction v1.8 — pourquoi OpenRouter fait exception.** Jusqu'en v1.7, cette page affirmait que « LiteLLM connaît la grille d'OpenRouter ». C'est faux : la grille embarquée de LiteLLM 1.112 ne contient que 21 modèles OpenRouter, et **aucun** de ceux de la stack — ni ceux de la v1.7, ni ceux de la v1.8. La dépense est pourtant juste, pour une autre raison : LiteLLM demande d'office à OpenRouter son coût réel (`usage: {include: true}`) et enregistre le `usage.cost` renvoyé, en streaming comme sans. Déclarer un prix à la main **remplacerait** ce coût exact par une estimation — vérifié. La règle était bonne, sa justification ne l'était pas ; elle est désormais **un test** (`tests/integration/test_litellm_routing.py`) qui simule OpenRouter et échoue si une version future de LiteLLM cesse de compter ce coût, avant qu'elle n'arrive sur le Mac.
 
 **Pourquoi pas dans `.env`, alors ?** Parce que la substitution `os.environ/` de LiteLLM ne s'applique qu'aux clés de `litellm_params`. Elle **ne descend pas** dans `model_info`, où vivent les prix. Écrire `input_cost_per_token: os.environ/PRIX` y déposerait la chaîne littérale `« os.environ/PRIX »` dans un champ numérique : le calcul de coût échouerait — et, comme ci-dessus, **silencieusement**. On retomberait exactement sur le scénario que l'on cherche à éviter.
 
@@ -1424,7 +1461,7 @@ Deux autres types de repli existent, pour des situations différentes :
 └──────────────────────────────────────────────────────────────────────────┘
                                     ▼
 ┌──────────────────────────────────────────────────────────────────────────┐
-│  NIVEAU 1 · LE CACHE REDIS                               coût évité      │
+│  NIVEAU 1 · LE CACHE VALKEY                              coût évité      │
 │                                                                          │
 │  Deux appels strictement identiques ne sont facturés qu'une fois.        │
 │  En usage agentique (relances, boucles, retries), le taux de succès      │
@@ -1680,7 +1717,7 @@ TAILSCALE_IP="100.64.0.42"
 OPENWEBUI_BIND="${TAILSCALE_IP}"        # scénario A — accessible depuis le mesh
 LIBRECHAT_BIND="${TAILSCALE_IP}"        # scénario B — l'équivalent
 ANYTHINGLLM_BIND="${TAILSCALE_IP}"      # accessible depuis le mesh
-# Ollama, LiteLLM, Postgres, Redis restent sur 127.0.0.1 : ils n'ont
+# Ollama, LiteLLM, Postgres, Valkey restent sur 127.0.0.1 : ils n'ont
 # aucune raison d'être joignables, même depuis le mesh.
 ```
 
@@ -1772,7 +1809,7 @@ ai-manager.sh net status
 
 | Adresse | Portée | Services concernés |
 |---|---|---|
-| `127.0.0.1` | strictement local | Ollama, LiteLLM, MLX, rerank, audio, ComfyUI, Postgres, Redis, n8n, SearXNG |
+| `127.0.0.1` | strictement local | Ollama, LiteLLM, MLX, rerank, audio, ComfyUI, Postgres, Valkey, n8n, SearXNG |
 | `${TAILSCALE_IP}` | mesh VPN uniquement | Open WebUI, AnythingLLM |
 | ~~`0.0.0.0`~~ | ❌ **jamais** | — |
 
@@ -1820,11 +1857,11 @@ Deux réseaux, deux niveaux de confiance :
 │  172.31.241.0/24 · bridge · ⚠ internal: true                               │
 │                                            ▼          ▼                     │
 │  ⛔ AUCUNE ROUTE PAR DÉFAUT VERS L'EXTÉRIEUR                                │
-│     Qdrant, PostgreSQL et Redis ne PEUVENT PAS initier de connexion        │
+│     Qdrant, PostgreSQL et Valkey ne PEUVENT PAS initier de connexion       │
 │     Internet, même compromis. C'est une garantie du noyau Linux, pas une   │
 │     règle de pare-feu qu'on peut oublier d'appliquer.                      │
 │                                                                             │
-│   qdrant :6333        postgres :5432        redis :6379                     │
+│   qdrant :6333        postgres :5432        valkey :6379                    │
 │                                                                             │
 │   DEUX services seulement sont présents sur les deux réseaux :              │
 │     · anythingllm — a besoin de Qdrant (backend) ET de LiteLLM (frontend)   │
@@ -2007,6 +2044,26 @@ pire qu'une erreur, qui aurait au moins alerté.
 
 ---
 
+## 5.9 Chaîne d'approvisionnement — ce que l'on installe, exactement
+
+**Le risque n'est pas théorique, il est daté.** LiteLLM — le composant qui lit `.env`, donc toutes les clés cloud — a été publié **piégé** deux fois sur PyPI en 2026 : les versions 1.82.7 et 1.82.8 le 24 mars, puis la 1.107.0 le 21 octobre, chaque fois un voleur d'identifiants retiré en moins de deux heures. Jusqu'en v1.7, la stack installait `litellm[proxy]` **sans version** et mettait à jour par `pip install --upgrade` : une installation lancée dans l'une de ces fenêtres aurait exécuté le code malveillant, sans rien qui le signale. Le venv aurait parfaitement fonctionné — en exfiltrant en plus.
+
+Trois protections cumulées, détaillées dans l'**ADR-007** :
+
+| Protection | Mise en œuvre | Ce qu'elle arrête |
+|---|---|---|
+| **Versions exactes** | `conf/python/<venv>.lock.txt`, `services/*/requirements.lock.txt`, `tests/requirements.lock.txt` | la dérive : deux installations à un mois d'écart produisent le même environnement |
+| **Empreintes SHA-256** | `uv pip sync --require-hashes` (venvs), `pip install --require-hashes --only-binary=:all:` (images) | un fichier republié ou altéré, même sous le même numéro de version |
+| **Délai de carence** | `scripts/lock-deps.sh` ne retient que des versions publiées depuis **au moins 7 jours** (`AI_STACK_DEPS_COOLDOWN_DAYS`) | une version piégée retirée en quelques heures — les deux incidents de 2026 |
+
+On édite les fichiers `*.in` (ce que l'on veut) ; `ai-manager.sh update lock` recalcule les verrous ; on relit le diff ; `update venvs` et `update containers` appliquent. `doctor` signale tout venv resté sur un ancien verrou, et le contrôle n°34 refuse toute installation Python hors verrou dans les scripts.
+
+Le reste de la chaîne suit la même règle : **images épinglées sur une version exacte** (plus aucun tag flottant — `postgres:17-alpine`, `redis:8-alpine` et `curlimages/curl:latest` ont disparu), **ComfyUI figé sur une étiquette** avec ses dépendances, et une tâche de CI hebdomadaire qui vérifie que chaque image épinglée existe encore dans son registre.
+
+> **Ce qui reste hors de ce périmètre.** Homebrew ne fige pas les versions : Ollama, llama.cpp ou Colima suivent `brew upgrade`. C'est un compromis assumé — ces outils sont signés et distribués par Homebrew, pas par un compte de publication individuel — et compensé par `OLLAMA_MIN_VERSION`. L'épinglage des images **par empreinte** (`@sha256:…`) est la prochaine marche ; il exige d'interroger les registres depuis la machine réelle (ADR-007, actions).
+
+---
+
 <a name="section-6"></a>
 # Section 6 — Guide de mise en œuvre pas à pas
 
@@ -2014,7 +2071,7 @@ pire qu'une erreur, qui aurait au moins alerté.
 
 ```bash
 # 1. Récupérer l'arborescence
-cd ~ && tar -xzf ai-stack.tar.gz
+git clone https://github.com/Piq21max/ai-stack.git ~/ai-stack
 chmod +x ~/ai-stack/ai-manager.sh ~/ai-stack/scripts/*.sh
 
 # 2. Tout installer
@@ -2042,7 +2099,7 @@ brew install tailscale socat
 
 # Outillage
 brew install jq bc coreutils watch git cmake
-brew install python@3.12 uv
+brew install python@3.12 uv            # 3.12 = AI_STACK_PYTHON_VERSION des verrous
 
 # Rosetta 2, pour les images amd64 résiduelles
 softwareupdate --install-rosetta --agree-to-license
@@ -2093,14 +2150,17 @@ sudo sysctl iogpu.wired_limit_mb=40960
 ~/ai-stack/scripts/20-setup-python-venvs.sh
 ```
 
-Cinq environnements séparés, parce que leurs dépendances entrent réellement en conflit :
+Cinq environnements séparés, parce que leurs dépendances entrent réellement en conflit — et, depuis la v1.8, **chacun s'installe depuis un verrou** : versions exactes et empreintes SHA-256 exigées (`uv pip sync --require-hashes`), Python 3.12 imposé explicitement (§5.9, ADR-007).
 
-| venv | Contenu | Pourquoi séparé |
-|---|---|---|
-| `litellm` | `litellm[proxy]`, prisma, redis | versions de pydantic/fastapi épinglées serré |
-| `mlx` | mlx, mlx-lm | suit de près les publications d'Apple |
-| `agents` | crewai, langchain | longue chaîne de dépendances transitives |
-| `comfyui` | torch, torchvision | très sensible aux versions |
+| venv | Ce que l'on veut (`conf/python/*.in`) | Verrou | Pourquoi séparé |
+|---|---|---|---|
+| `litellm` | `litellm[proxy]` (≥ 1.106.2, ≠ 1.107.0), prisma, redis | 146 paquets | versions de pydantic/fastapi épinglées serré |
+| `mlx` | mlx-lm | 40 paquets | suit de près les publications d'Apple |
+| `audio` | mlx-audio | 48 paquets | sa propre cadence de publication |
+| `agents` | crewai, langchain | 158 paquets | longue chaîne de dépendances transitives |
+| `comfyui` | torch + le `requirements.txt` de ComfyUI **v0.47.3** | 88 paquets | très sensible aux versions |
+
+Le code de ComfyUI est lui aussi figé : clonage sur l'étiquette `COMFYUI_REF`, et le script refuse de continuer si le `requirements.txt` de cette étiquette diffère de la copie verrouillée.
 
 Le script vérifie explicitement que **PyTorch voit le GPU Metal** :
 
@@ -2193,12 +2253,29 @@ open http://127.0.0.1:5678        # créer le compte MAINTENANT
 
 Ce n'est pas une recommandation de confort. n8n a **retiré l'authentification
 basique dans sa version 1.0** : `N8N_BASIC_AUTH_*` n'existe plus et serait
-ignoré en silence. L'authentification réelle de n8n 1.x est le compte
+ignoré en silence. L'authentification réelle de n8n (1.x comme 3.x) est le compte
 propriétaire créé à la première visite — et, entre le premier démarrage du
 conteneur et cette création, l'assistant est offert au premier venu. La fenêtre
 est étroite sur une machine dont rien n'est publié hors de la boucle locale ;
 elle n'est pas nulle si le mesh VPN est déjà actif et partagé. Détail :
 **ADR-004**.
+
+### n8n — brancher LiteLLM et le bus (identifiants, une fois)
+
+Depuis la v1.8, l'adresse de LiteLLM, celle du bus et leurs clés **ne sont plus passées au conteneur par l'environnement**. Aucun nœud n8n ne les y lisait : les nœuds OpenAI prennent leur URL et leur clé dans un *identifiant*, et depuis n8n 2.0 les expressions ne voient plus l'environnement (`N8N_BLOCK_ENV_ACCESS_IN_NODE=true`, laissé à sa valeur sûre). Les quatre variables ne servaient qu'à exposer deux clés de plus dans `docker inspect`.
+
+Les deux connexions se créent donc **une fois**, dans n8n, comme identifiants chiffrés par `N8N_ENCRYPTION_KEY` :
+
+| Identifiant n8n | Type | URL de base | Clé |
+|---|---|---|---|
+| **ai-stack — LiteLLM** | *OpenAI* | `http://host.docker.internal:4000/v1` | `LITELLM_KEY_AUTOMATION` |
+| **ai-stack — bus** | *Header Auth* (`Authorization`) | `http://ai-bus:8000` | `Bearer ` + `AIBUS_API_KEY` |
+
+Les valeurs se lisent dans `.env` (`grep -E 'LITELLM_KEY_AUTOMATION|AIBUS_API_KEY' ~/ai-stack/.env`). Un nœud *OpenAI Chat Model* utilise le premier ; un nœud *HTTP Request* vers `http://ai-bus:8000/rag/search` utilise le second.
+
+**Fichiers.** Les nœuds *Read/Write Files from Disk* ne lisent que les répertoires listés dans `N8N_RESTRICT_FILE_ACCESS_TO` — depuis n8n 2.0, `~/.n8n-files` seulement par défaut. La stack y ajoute `/data/sandbox`, le bac à sable des agents monté en lecture seule : sans cela, un workflow ne pouvait plus lire ce qu'un agent dépose, ce qui est précisément la raison de ce montage.
+
+**Montée depuis n8n 1.x.** La v1.8 vise n8n **3.6.1**. Une installation neuve y démarre directement. Une instance 1.x existante passe **obligatoirement** par la dernière 2.x et son *Migration Report* : procédure dans `docs/MIGRATION-v1.8.md`, raisons dans l'**ADR-010**.
 
 ## 6.7 Étape 6 — Moteurs natifs
 
@@ -2290,14 +2367,12 @@ ai-manager.sh logs list
 ## 6.10 Étape 9 — Modèles et clés
 
 ```bash
-ai-manager.sh models pull qwen3:4b            # local-fast
-ai-manager.sh models pull qwen3:14b           # local-chat
-ai-manager.sh models pull qwen3:30b-a3b       # local-moe ⭐
-ai-manager.sh models pull qwen2.5-coder:14b   # local-code
+ai-manager.sh models pull qwen3.5:4b          # local-fast
+ai-manager.sh models pull qwen3.5:9b          # local-chat ET local-vision (multimodal)
+ai-manager.sh models pull qwen3.6:35b-a3b     # local-moe ⭐
+ai-manager.sh models pull qwen3.6:27b         # local-smart
+ai-manager.sh models pull qwen3.6:27b-coding  # local-code
 ai-manager.sh models pull bge-m3              # local-embed
-
-# Vision — nécessaire à local-vision, donc à toute lecture d'image
-ai-manager.sh models pull qwen2.5vl:7b        # local-vision
 
 # Reranker (GGUF, à télécharger depuis Hugging Face)
 mkdir -p ~/ai-stack/data/rerank
@@ -2354,7 +2429,7 @@ font l'inverse : elles lisent les fichiers, proxy éteint, et attrapent la
 famille de pannes qui laisse **tous les voyants au vert**.
 
 ```bash
-ai-manager.sh doctor config    # 33 contrôles entre les quatre sources de vérité
+ai-manager.sh doctor config    # 35 contrôles entre les quatre sources de vérité
 ai-manager.sh doctor guard     # 22 tests du garde-fou de contexte
 ```
 
@@ -2426,9 +2501,10 @@ La stack mélange **trois mondes** : des processus natifs supervisés par launch
   MISES À JOUR
     update all             brew + images + venvs + modèles
     update brew            paquets Homebrew, avec cleanup --prune=7
-    update containers      images (tags épinglés : pull ne fait que
-                           récupérer les re-publications du MÊME tag)
-    update venvs           les 5 environnements Python
+    update containers      images du scénario ACTIF (interface comprise) +
+                           reconstruction d'ai-bus et ai-bus-mcp
+    update venvs           réinstalle les 5 venvs DEPUIS LEURS VERROUS
+    update lock [cible…]   recalcule les verrous (délai de carence 7 j)
     update ollama          binaire Ollama, avec redémarrage du service
 
   RESSOURCES ET MÉMOIRE
@@ -2486,6 +2562,10 @@ La stack mélange **trois mondes** : des processus natifs supervisés par launch
                            mongodump. Exige réseau et démon Docker.
     backup                 sauvegarde sélective + pg_dump + mongodump (B)
     compose <args…>        passe-plat vers docker compose
+
+  TESTS AUTOMATIQUES  (ni .env ni stack démarrée — §7.7)
+    test [famille…]        statique · coherence · unitaires · integration
+                           · installation (macOS simulé) · compose
 
   OPTIONS GLOBALES
     --yes  --debug  --quiet  --no-color  --root <chemin>
@@ -2620,7 +2700,7 @@ propre en plus de la copie :
 | MongoDB *(scénario B)* | `mongodump` | **toutes** les conversations, comptes et agents LibreChat |
 
 > **Trois répertoires sont volontairement hors sauvegarde**, et c'est désormais
-> **écrit** plutôt que sous-entendu : `data/redis` (cache, se reconstruit),
+> **écrit** plutôt que sous-entendu : `data/valkey` (cache, se reconstruit),
 > `data/meilisearch` (index dérivé de MongoDB, se réindexe) et `sandbox` (sas
 > d'échange des agents — ⚠ un résultat laissé dans `sandbox/out` n'est *pas*
 > dans l'archive).
@@ -2704,13 +2784,13 @@ stack tourne n'est jamais exécuté au moment où il servirait, c'est-à-dire av
 de démarrer.
 
 ```bash
-ai-manager.sh doctor config    # 33 contrôles de cohérence entre les fichiers
+ai-manager.sh doctor config    # 35 contrôles de cohérence entre les fichiers
 ai-manager.sh doctor guard     # 22 tests du garde-fou de contexte
 ```
 
 **`doctor config`** (`scripts/verify-coherence.py`) confronte les quatre sources
 de vérité — `.env.example`, `config.yaml`, `compose.yml`, `ai-manager.sh` — plus
-le gabarit newsyslog et les plists. Aucun de ses 33 contrôles n'est théorique :
+le gabarit newsyslog et les plists. Aucun de ses 35 contrôles n'est théorique :
 chacun est né d'un défaut **réel** trouvé dans ce projet, et chacun a été vu
 échouer sur un test négatif avant d'être retenu.
 
@@ -2774,6 +2854,30 @@ propre sujet.
 
 Le détail complet, avec l'inventaire des vingt et un, figure dans
 **ADR-005 — Tout contrôle doit pouvoir échouer**.
+
+---
+
+## 7.7 Tests automatiques — la suite qui tourne sans Mac
+
+`doctor config` confronte les fichiers entre eux ; `doctor` interroge une stack qui tourne. Restait un angle mort, qu'aucune des deux ne couvre : **ce que la stack attend des bibliothèques et des outils qu'elle installe**, et **l'installation elle-même**, qui ne s'éprouvait que sur un Mac neuf. La v1.8 ajoute une suite de tests qui ne demande ni `.env` ni service démarré (**ADR-008**) :
+
+```bash
+ai-manager.sh test                 # tout
+ai-manager.sh test installation    # une famille
+```
+
+| Famille | Ce qu'elle vérifie | Ce qu'elle a trouvé en v1.8 |
+|---|---|---|
+| `statique` | `bash -n` et shellcheck sur tous les scripts, yamllint, compilation Python | — |
+| `coherence` | les 35 contrôles de `doctor config` + les 22 tests du garde-fou | contrôle 25 devenu incapable d'échouer après le passage aux verrous |
+| `unitaires` | bus de capacités (20 tests) et façade MCP (7 tests), dépendances simulées par respx, **vraie** bibliothèque FastMCP branchée sur le **vrai** bus | API `query` de Qdrant, outils MCP dérivés, refus de démarrer à vide |
+| `integration` | `config.yaml` chargé dans le **vrai** routeur de la version de LiteLLM du verrou ; chaque réglage effectivement lu ; repli de panne ; coût OpenRouter simulé | `retry_policy`, `disable_swagger_ui`, `salt_key` jamais lus |
+| `installation` | `00-bootstrap.sh --sans-demarrage` exécuté dans un **macOS simulé** (doublures de `brew`, `launchctl`, `sysctl`, `uv`…), puis `keys`, `secrets`, `update`, `context` | greffon compose invisible, `keys bootstrap` qui n'appliquait pas les nouveaux budgets, `update containers` qui oubliait l'interface |
+| `compose` | `docker compose config` des scénarios A et B | — |
+
+**La simulation d'installation** exécute les *vrais* scripts, ligne à ligne, dans une copie jetable du dépôt, avec un `HOME` et une racine système jetables. Les doublures (`tests/install/fakebin/_doublure`) ne font que consigner les appels et imiter ce qui est utile : `plutil -lint` valide réellement le XML des plists, `newsyslog -n` vérifie réellement la forme des règles, `docker compose version` reproduit le vrai piège du greffon invisible. Ce qu'elle **ne** prouve **pas** : qu'Homebrew, launchd ou Metal se comportent comme leurs doublures — cela reste l'affaire de `doctor` sur la machine réelle.
+
+**L'intégration continue** (`.github/workflows/ci.yml`) rejoue tout cela à chaque poussée, et ajoute ce qu'aucune machine de développement ne fait seule : la simulation d'installation sur un **vrai macOS arm64** (Bash 3.2, `sed` et `date` BSD), la construction réelle des deux images depuis leurs verrous, et une vérification hebdomadaire que chaque image épinglée existe encore dans son registre.
 
 ---
 
@@ -2870,7 +2974,7 @@ ai-manager.sh secrets init
 # 2. Basculer
 sed -i '' 's/^AI_STACK_UI=.*/AI_STACK_UI="librechat"/' ~/ai-stack/.env
 
-# 3. Vérifier AVANT de démarrer — 33 contrôles, proxy éteint
+# 3. Vérifier AVANT de démarrer — 35 contrôles, proxy éteint
 ai-manager.sh doctor config
 
 # 4. Démarrer
@@ -2952,6 +3056,16 @@ accès aux capacités depuis l'extérieur du réseau Docker.
 > seule foi : ces textes cessent d'être de la documentation pour devenir du
 > **comportement**. LibreChat y est plus sensible qu'Open WebUI, qui les
 > présente aussi à un humain capable de corriger le tir.
+
+> **Correction v1.8 — LibreChat bloque par défaut les serveurs MCP privés.**
+> Sa protection contre la falsification de requêtes (SSRF) refuse toute
+> connexion MCP vers une adresse privée, ce qu'est `ai-bus-mcp:9101` sur le
+> réseau Docker. Sans exemption, LibreChat démarre, la façade aussi, et
+> **aucun outil n'apparaît** — sans une ligne d'erreur côté utilisateur.
+> `conf/librechat/librechat.yaml` exempte donc ce seul couple hôte:port par
+> `mcpSettings.allowedAddresses` (vérifié en LibreChat 0.8.9). On n'utilise
+> **pas** `allowedDomains` : c'est une liste blanche stricte, qui couperait
+> toute autre destination.
 
 ## 8.6 Deux pièges vérifiés plutôt que supposés
 
@@ -3040,7 +3154,7 @@ de `backend` à exactement deux ponts · les longueurs imposées `CREDS_KEY` /
 `CREDS_IV`, **générées puis mesurées par un contrôle qui exécute réellement
 `secrets init`** · le tableau de bord `status`, **exécuté sous les deux
 scénarios** · le refus d'une valeur inconnue d'`AI_STACK_UI`, **exécuté** ·
-les 33 contrôles de cohérence, dont les neuf propres à B, chacun vu échouer ·
+les 35 contrôles de cohérence, dont les neuf propres à B, chacun vu échouer ·
 les tags des trois images, relevés sur leurs registres.
 
 ### Ce qui reste écrit sans avoir pu être exécuté
@@ -3066,7 +3180,7 @@ les healthchecks LibreChat, MongoDB et Meilisearch · `mongodump` à travers
 > ligne décrivant la version où son auteur l'avait écrite.
 >
 > Le contrôle n°25 est né de là : il compare les `import` de chaque service à
-> son `requirements.txt`, et attrape la divergence que ni `py_compile` ni
+> son `requirements.in` et à son verrou, et attrape la divergence que ni `py_compile` ni
 > l'analyse de noms ne voient — le nom *est* importé, mais le paquet qui le
 > fournit n'est pas installé.
 
@@ -3108,7 +3222,7 @@ ai-manager.sh backup                    # sauvegarder l'essentiel
 ai-manager.sh logs purge                # borner les journaux
 
 # Diagnostic — AVANT de démarrer (ne demande rien d'allumé)
-ai-manager.sh doctor config             # 33 contrôles entre les fichiers
+ai-manager.sh doctor config             # 35 contrôles entre les fichiers
 ai-manager.sh doctor guard              # 22 tests du garde-fou de contexte
 
 # Diagnostic — sur une stack qui tourne
@@ -3179,3 +3293,13 @@ d'allumé.
 - [Using macOS newsyslog to Rotate Service Logs](https://patelhiren.com/blog/macos-newsyslog-openclaw-logs/) — format des colonnes, propriétaire, périodicité
 - [How I made Tailscale and NordVPN coexist](https://www.paulwelty.com/tailscale-nordvpn-linux-exit-node-pattern/) — kill switch, allowlist `100.64.0.0/10`, port 41641/UDP
 - [MacBook Pro M4 Pro 64GB: Best Local LLMs — VRAM & tok/s](https://willitrunai.com/macs/m4-pro-64gb) — bande passante mémoire de 273 Go/s
+
+**Ajoutées en v1.8** (consultées le 12 décembre 2026) :
+
+- [LiteLLM — Security Update: Suspected Supply Chain Incident](https://docs.litellm.ai/blog/security-update-march-2026) et [GHSA-5mg7-485q-xm76](https://osv.dev/vulnerability/GHSA-5mg7-485q-xm76) — versions 1.82.7 et 1.82.8, mars 2026 (ADR-007)
+- [StepSecurity — litellm 1.107.0 compromised on PyPI](https://www.stepsecurity.io/blog/litellm-1-107-0-compromised-pypi-backdoored-wheels-credential-stealer) — second incident, 21 octobre 2026 ; 1.106.2 dernière version saine (ADR-007)
+- [n8n — v2.0 Breaking changes](https://docs.n8n.io/changelog/v20-breaking-changes), [v2.0 Migration tool](https://docs.n8n.io/changelog/v20-migration-tool) et [v3.0 Breaking changes](https://docs.n8n.io/changelog/v30-breaking-changes) — accès fichiers, accès à l'environnement, nœuds bloqués par défaut, *Migration Report* (ADR-010, §6.6)
+- [n8n — Sustainable Use License](https://docs.n8n.io/n8n-community-license/sustainable-use-license) — ce que la licence autorise (ADR-009)
+- [LibreChat — MCP Settings Object Structure](https://www.librechat.ai/docs/configuration/librechat_yaml/object_structure/mcp_settings) — `allowedAddresses` et la protection SSRF des serveurs MCP privés
+- [Ollama — qwen3.6](https://ollama.com/library/qwen3.6/tags) et [qwen3.5](https://ollama.com/library/qwen3.5/tags) — étiquettes, tailles, entrée texte + image (ADR-010)
+- [valkey-io/valkey-container](https://github.com/valkey-io/valkey-container) — image officielle, utilisateur `valkey` 999:1000 comme l'ancienne image Redis (ADR-003, ADR-009)

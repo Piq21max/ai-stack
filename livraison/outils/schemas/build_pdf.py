@@ -11,15 +11,30 @@ Quinze des dix-neuf pages restent au format A4 paysage : l'exception est rare,
 et chaque page annonce son format en pied de page pour que ce soit lisible
 comme une intention, pas comme un accident.
 """
-import html, json, subprocess, sys
+import html, io, json, os, re, subprocess, sys
 from collections import Counter   # utilisé dès la page de garde : import en tête
-sys.path.insert(0, '.')
+
+#  Chemins déduits de l'emplacement du script (livraison/outils/schemas/) :
+#  la version précédente supposait d'être lancée depuis ce dossier et écrivait
+#  le PDF dans le répertoire courant.
+ICI = os.path.dirname(os.path.abspath(__file__))
+RACINE = os.path.abspath(os.path.join(ICI, '..', '..', '..'))
+SORTIE = os.path.join(RACINE, 'livraison', 'ai-stack-schemas.pdf')
+#  Version LUE dans ai-manager.sh : la page de garde annonçait « v1.7.0 » en dur.
+VERSION = re.search(r'^(?:readonly\s+)?AI_MANAGER_VERSION="([^"]+)"',
+                    io.open(os.path.join(RACINE, 'ai-manager.sh'), encoding='utf-8').read(),
+                    re.M).group(1)
+#  Extraction d'abord : diagrams.json est un produit intermédiaire, jamais
+#  une source. Le relire tel quel ferait publier les schémas d'une version
+#  précédente de la documentation.
+subprocess.run([sys.executable, os.path.join(ICI, 'extract.py')], check=True)
+sys.path.insert(0, ICI)
 from layout import (choose_format, MARGIN_X, MARGIN_T, MARGIN_B,
                     FONT_FLOOR, ADVANCE, LINE_RATIO, MM_PER_PT)
 from playwright.sync_api import sync_playwright
 from pypdf import PdfWriter, PdfReader
 
-D = json.load(open('diagrams.json', encoding='utf-8'))
+D = json.load(open(os.path.join(ICI, 'diagrams.json'), encoding='utf-8'))
 
 SUBST = {'⭐': '★', '⛔': '✖', '📦': '▣'}   # absents de DejaVu Sans Mono
 
@@ -122,7 +137,7 @@ toc = ''.join(
     for i, p in enumerate(pages, start=3))
 
 cover_body = f"""<section class="page cover">
-  <div class="kicker">Architecture de référence · v1.7.0</div>
+  <div class="kicker">Architecture de référence · v{VERSION}</div>
   <h1>Stack IA locale<br>sur Apple Silicon</h1>
   <p class="lede">Les {len(pages)} schémas d'architecture, extraits de la documentation et mis en page
   pour être lus et partagés seuls. Chaque schéma porte le numéro de la section dont il provient.</p>
@@ -155,7 +170,7 @@ for i, p in enumerate(pages, start=3):
     <span class="title">{html.escape(p['title'])}</span>
     <span class="sub">{html.escape(p['subtitle'])}</span></header>
   <div class="art" style="font-size:{p['font']}pt">{art}</div>
-  <footer><span>ai-stack — Mac Mini M4 Pro 64 Go — schémas v1.7.0</span>
+  <footer><span>ai-stack — Mac Mini M4 Pro 64 Go — schémas v{VERSION}</span>
     <span>{p['fmt']} · {i} / {TOTAL}</span></footer>
 </section>"""
     docs.append((p['w'], p['h'], page_doc(p['w'], p['h'], body)))
@@ -167,7 +182,9 @@ import pathlib, tempfile
 tmp = pathlib.Path(tempfile.mkdtemp())
 parts = []
 with sync_playwright() as pw:
-    b = pw.chromium.launch(executable_path='/opt/pw-browsers/chromium')
+    #  CHROMIUM_PATH : facultatif, pour un Chromium hors de l'installation
+    #  de Playwright (cas de l'environnement où ce script a été écrit).
+    b = pw.chromium.launch(executable_path=os.environ.get('CHROMIUM_PATH') or None)
     pg = b.new_page()
     for i, (w, h, doc) in enumerate(docs):
         f = tmp / f"p{i:03d}.html"
@@ -184,7 +201,7 @@ writer = PdfWriter()
 for part in parts:
     for page in PdfReader(str(part)).pages:
         writer.add_page(page)
-with open('ai-stack-schemas.pdf', 'wb') as fh:
+with open(SORTIE, 'wb') as fh:
     writer.write(fh)
 
 print(f"{TOTAL} pages — aucun schéma coupé")

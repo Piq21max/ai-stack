@@ -32,6 +32,29 @@ export AI_STACK_ROOT
 # shellcheck source=../bin/lib/common.sh
 . "${AI_STACK_ROOT}/bin/lib/common.sh"
 
+# -----------------------------------------------------------------------------
+#  OPTION --sans-demarrage : installer et configurer, SANS rien démarrer
+# -----------------------------------------------------------------------------
+#  Les étapes 1 à 8 préparent la machine (arborescence, paquets, venvs,
+#  secrets, plafond Metal, launchd, rotation). Les étapes 9 à 11 démarrent la
+#  stack, téléchargent des modèles et créent les clés virtuelles.
+#  Séparer les deux sert à :
+#    · préparer une machine aujourd'hui et la démarrer plus tard (téléchargement
+#      de plusieurs dizaines de Go à planifier, par exemple) ;
+#    · rejouer l'installation dans la SIMULATION de tests/install/, où aucun
+#      service ne peut réellement écouter sur un port.
+SANS_DEMARRAGE=0
+for arg in "$@"; do
+  case "${arg}" in
+    --sans-demarrage) SANS_DEMARRAGE=1 ;;
+    -h|--help)
+      printf '%s\n' "Usage : 00-bootstrap.sh [--sans-demarrage]" \
+        "  --sans-demarrage   étapes 1 à 8 seulement (rien n'est démarré)"
+      exit 0 ;;
+    *) ais_die 64 "Option inconnue : ${arg}   (voir --help)" ;;
+  esac
+done
+
 ais_assert_macos_arm
 
 cat <<'BANNIERE'
@@ -63,7 +86,7 @@ for d in \
   bin/lib conf/litellm conf/litellm/hooks conf/searxng conf/launchd \
   conf/newsyslog conf/pf compose \
   data/ollama data/mlx data/qdrant data/openwebui data/anythingllm/storage \
-  data/anythingllm/hotdir data/n8n data/litellm data/postgres data/redis \
+  data/anythingllm/hotdir data/n8n data/litellm data/postgres data/valkey \
   data/rerank data/audio/hf data/comfyui/models data/comfyui/input data/comfyui/output \
   data/librechat/images data/librechat/uploads data/librechat/logs \
   data/mongodb data/meilisearch \
@@ -136,6 +159,25 @@ bash "${AI_STACK_SCRIPTS}/40-setup-logrotate.sh"
 # -----------------------------------------------------------------------------
 #  ÉTAPE 9 — DÉMARRAGE
 # -----------------------------------------------------------------------------
+if [ "${SANS_DEMARRAGE}" -eq 1 ]; then
+  cat <<ARRET
+
+  ═══════════════════════════════════════════════════════════════════════
+   INSTALLATION TERMINÉE — SANS DÉMARRAGE (étapes 1 à 8)
+  ═══════════════════════════════════════════════════════════════════════
+   La machine est prête ; rien ne tourne. Pour finir, dans l'ordre :
+       ai-manager.sh start all
+       ai-manager.sh models pull ${OLLAMA_MODEL_FAST}
+       ai-manager.sh models pull ${OLLAMA_MODEL_EMBED}
+       ai-manager.sh keys bootstrap
+       ai-manager.sh restart containers
+       ai-manager.sh doctor
+   (ou relancez simplement ce script sans l'option : il est idempotent.)
+
+ARRET
+  exit 0
+fi
+
 ais_header "Étape 9/11 — Démarrage de la stack"
 bash "${AI_STACK_ROOT}/ai-manager.sh" start all
 
@@ -170,6 +212,14 @@ bash "${AI_STACK_ROOT}/ai-manager.sh" doctor || \
 # -----------------------------------------------------------------------------
 #  CONCLUSION
 # -----------------------------------------------------------------------------
+#  L'adresse du chat dépend du scénario : l'afficher en dur annonçait Open WebUI
+#  (8080) à qui venait d'installer LibreChat (3080).
+if ais_ui_is_b; then
+  chat_url="http://${LIBRECHAT_BIND}:${LIBRECHAT_PORT}   (LibreChat — scénario B)"
+else
+  chat_url="http://${OPENWEBUI_BIND}:${OPENWEBUI_PORT}   (Open WebUI — scénario A)"
+fi
+
 cat <<FIN
 
   ═══════════════════════════════════════════════════════════════════════
@@ -177,11 +227,18 @@ cat <<FIN
   ═══════════════════════════════════════════════════════════════════════
 
    ACCÈS LOCAUX
-     Chat quotidien       http://${OPENWEBUI_BIND}:${OPENWEBUI_PORT}
+     Chat quotidien       ${chat_url}
      RAG documentaire     http://${ANYTHINGLLM_BIND}:${ANYTHINGLLM_PORT}
      Passerelle LLM       http://${LITELLM_BIND}:${LITELLM_PORT}/v1
 
    ÉTAPES RESTANTES, À FAIRE À LA MAIN
+
+     0. TOUT DE SUITE — créer les comptes propriétaires, DEPUIS CETTE MACHINE.
+        Le premier compte créé sur l'interface de chat, sur AnythingLLM et sur
+        n8n (ai-manager.sh start n8n) devient administrateur. Tant qu'il
+        n'existe pas, le formulaire est ouvert à quiconque atteint le port
+        (ADR-004). En scénario B, refermez ensuite l'inscription :
+        LIBRECHAT_ALLOW_REGISTRATION="false" puis restart containers.
 
      1. ACCÈS DISTANT — connecter la machine au mesh VPN :
             sudo tailscale up

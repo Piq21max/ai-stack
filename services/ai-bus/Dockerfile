@@ -23,8 +23,15 @@ WORKDIR /app
 
 # Les dépendances d'abord, le code ensuite : le cache de couches Docker est
 # alors réutilisé à chaque modification du code, qui est le cas fréquent.
-COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+#
+# ⚠ INSTALLATION DEPUIS LE VERROU, EMPREINTES EXIGÉES (ADR-007).
+#   requirements.lock.txt fige chaque paquet à sa version exacte et à son
+#   empreinte SHA-256 ; `--require-hashes` refuse tout fichier qui diffère.
+#   Un paquet republié ou compromis sur PyPI fait ÉCHOUER la construction au
+#   lieu d'entrer dans l'image. On édite requirements.in, puis
+#   `scripts/lock-deps.sh ai-bus` régénère le verrou — jamais l'inverse.
+COPY requirements.lock.txt .
+RUN pip install --no-cache-dir --require-hashes --only-binary=:all: -r requirements.lock.txt
 
 COPY app.py .
 # ⚠ Les gabarits ComfyUI NE SONT PAS copiés ici : ils sont montés depuis

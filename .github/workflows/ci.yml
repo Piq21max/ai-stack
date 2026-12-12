@@ -1,0 +1,119 @@
+# =============================================================================
+#  ai-stack — INTÉGRATION CONTINUE
+#  Fichier : .github/workflows/ci.yml
+# =============================================================================
+#
+#  Chaque poussée et chaque pull request rejouent la suite de tests/run.sh,
+#  PLUS ce qu'aucune machine de développement ne peut faire seule :
+#
+#    · installation-macos : la simulation d'installation sur un VRAI macOS
+#      arm64 — Bash 3.2, sed BSD, date BSD, stat BSD. C'est là que se cachent
+#      les incompatibilités qu'un test sous Linux ne verra jamais ;
+#    · compose            : `docker compose config` des deux scénarios, puis
+#      construction réelle d'ai-bus et d'ai-bus-mcp depuis leurs verrous
+#      (`--require-hashes`) ;
+#    · images             : chaque image épinglée dans .env.example EXISTE dans
+#      son registre. Un tag mal recopié ne se découvrirait sinon qu'au
+#      `docker compose pull` sur la machine réelle.
+#
+#  Doctrine (ADR-008) : un contrôle qui ne peut pas échouer ne garde rien.
+#  Chaque tâche échoue bruyamment ; aucune n'est marquée « continue-on-error ».
+# =============================================================================
+
+name: "Tests"
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+  schedule:
+    # Hebdomadaire : les images épinglées peuvent DISPARAÎTRE d'un registre,
+    # sans aucun commit de notre côté.
+    - cron: "17 5 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+
+  statique-et-coherence:
+    name: Statique et cohérence
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Outils de lint
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq shellcheck
+          python3 -m pip install --quiet --user yamllint pyyaml
+      - name: Familles statique et coherence
+        run: bash tests/run.sh statique coherence
+
+  python:
+    name: Tests unitaires et d'intégration (versions des verrous)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: uv
+        run: python3 -m pip install --quiet --user uv
+      - name: Familles unitaires et integration
+        env:
+          AI_STACK_TESTS_VENV: ${{ runner.temp }}/venv-tests
+        run: bash tests/run.sh unitaires integration
+
+  installation-linux:
+    name: Installation simulée (Linux)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Simulation
+        run: bash tests/run.sh installation
+
+  installation-macos:
+    name: Installation simulée (macOS arm64, Bash 3.2)
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Bash du système, pas celui de Homebrew
+        run: /bin/bash --version | head -n1
+      - name: Simulation
+        run: /bin/bash tests/install/simulate-install.sh
+
+  compose:
+    name: Compose (scénarios A et B) et construction des images locales
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: Configurations
+        run: bash tests/run.sh compose
+      - name: Construction d'ai-bus et d'ai-bus-mcp depuis leurs verrous
+        run: |
+          docker build -t aistack/ai-bus:ci services/ai-bus
+          docker build -t aistack/ai-bus-mcp:ci services/ai-bus-mcp
+          # L'application doit s'importer DANS l'image : c'est ce qui prouve
+          # que le verrou couvre bien toutes les dépendances réellement importées.
+          docker run --rm -e AIBUS_API_KEY=x -e LITELLM_URL=http://l -e LITELLM_KEY=k \
+            -e QDRANT_URL=http://q --entrypoint python aistack/ai-bus:ci -c "import app"
+
+  images:
+    name: Images épinglées présentes dans leurs registres
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - name: docker manifest inspect, image par image
+        run: |
+          set -u
+          echec=0
+          for img in $(sed -n 's/^[A-Z_]*_IMAGE="\([^"$]*\)".*/\1/p' .env.example); do
+            if docker manifest inspect "${img}" >/dev/null 2>&1; then
+              echo "✓ ${img}"
+            else
+              echo "✗ ${img} — tag introuvable dans le registre"; echec=1
+            fi
+          done
+          exit "${echec}"

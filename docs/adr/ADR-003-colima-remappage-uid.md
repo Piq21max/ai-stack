@@ -32,7 +32,7 @@ chacun tourne sous un UID différent :
 |---|---|---|
 | postgres | `999:999` | `data/postgres` |
 | qdrant | `1000:1000` | `data/qdrant` |
-| redis | `999:1000` | `data/redis` |
+| valkey *(redis jusqu'en v1.7)* | `999:1000` | `data/valkey` |
 | n8n | `1000:1000` (`node`) | `data/n8n` |
 | anythingllm | `1000:1000` | `data/anythingllm/*` |
 | open-webui | `0:0` (root) | `data/openwebui` |

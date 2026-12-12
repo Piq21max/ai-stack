@@ -1,8 +1,10 @@
 # -*- coding: utf-8 -*-
 """Extrait les schémas ASCII de docs/ARCHITECTURE.md et les prépare pour la mise en page."""
-import re, json
+import os, re, json
 
-SRC = '/home/claude/build/ai-stack/docs/ARCHITECTURE.md'
+#  Chemins déduits de l'emplacement du script (livraison/outils/schemas/).
+ICI = os.path.dirname(os.path.abspath(__file__))
+SRC = os.path.abspath(os.path.join(ICI, '..', '..', '..', 'docs', 'ARCHITECTURE.md'))
 ART = re.compile(r'[─│┌┐└┘├┤┬┴┼═║╔╗╚╝╠╣▼▲▶◀]')
 
 lines = open(SRC, encoding='utf-8').read().split('\n')
@@ -69,7 +71,7 @@ for b in art:
                 'sec': b['sec'], 'text': body})
 
 out.sort(key=lambda o: [int(x) for x in o['num'].split('.')])
-json.dump(out, open('diagrams.json', 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
+json.dump(out, open(os.path.join(ICI, 'diagrams.json'), 'w', encoding='utf-8'), ensure_ascii=False, indent=1)
 
 print(f"{len(out)} schémas retenus\n")
 for o in out:

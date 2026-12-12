@@ -181,7 +181,7 @@ Concrètement, **cinq** règles — la cinquième ajoutée par la relecture de B
 
 ## Mise en œuvre
 
-- `scripts/verify-coherence.py` — **33 contrôles**, proxy éteint, confrontant
+- `scripts/verify-coherence.py` — **35 contrôles**, proxy éteint, confrontant
   les quatre sources de vérité plus la superposition du scénario B. Chacun est
   né d'un défaut réel ; chacun a été vu échouer. Exposé par
   `ai-manager.sh doctor config`.
@@ -193,7 +193,7 @@ Concrètement, **cinq** règles — la cinquième ajoutée par la relecture de B
   machine réelle (registres, PyPI, démon Docker). Exposé par
   `doctor librechat --deep`. Elles ne peuvent pas être simulées : c'est
   précisément là qu'ont été trouvés les trois épinglages inventés.
-- Contrôle n°16 : `bash -n` + `shellcheck -S style` sur les 17 scripts.
+- Contrôle n°16 : `bash -n` + `shellcheck -S style` sur les 18 scripts.
   **Le niveau `style` n'est pas un excès de zèle** — des antiquotes dans un
   message français (`SC2006`, classé « style », muet en `warning`) exécutent la
   commande citée ; une apostrophe dans un `${VAR:-défaut}` ouvre une chaîne

@@ -7,7 +7,7 @@
 #
 #  POURQUOI CE FICHIER EXISTE SÉPARÉMENT
 #  -------------------------------------
-#  `doctor config` (33 contrôles) confronte des FICHIERS entre eux, sans réseau
+#  `doctor config` (35 contrôles) confronte des FICHIERS entre eux, sans réseau
 #  ni démon de conteneurs. C'est ce qui le rend utilisable avant de démarrer,
 #  et c'est aussi sa limite : il ne peut pas vérifier qu'une version épinglée
 #  EXISTE, qu'une image se construit, ni qu'un healthcheck écrit à la main
@@ -238,6 +238,6 @@ if [ "${failures}" -gt 0 ]; then
        corriger avant de compter sur le scénario B."
 fi
 ais_ok "Scénario B : toutes les vérifications de machine réelle passent."
-ais_info "Ce script complète « ai-manager.sh doctor config » (33 contrôles de
+ais_info "Ce script complète « ai-manager.sh doctor config » (35 contrôles de
        fichiers) et « doctor librechat » (état d'exécution). Les trois ensemble
        couvrent la configuration, l'exécution et la chaîne de construction."

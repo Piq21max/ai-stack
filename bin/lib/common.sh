@@ -404,6 +404,21 @@ ais_file_size() {
   printf '%s' "${size:-0}"
 }
 
+# Empreinte SHA-256 d'un fichier, sur macOS (shasum) comme sous Linux
+# (sha256sum). Sert à savoir quel verrou de dépendances un venv a appliqué
+# (fichier .ai-stack-lock, comparé par `doctor`) et à présenter un secret sans
+# en révéler le moindre caractère (`secrets show`).
+ais_sha256() {
+  if ais_has shasum; then
+    shasum -a 256 "$@" | awk '{print $1}'
+  elif ais_has sha256sum; then
+    sha256sum "$@" | awk '{print $1}'
+  else
+    ais_die 69 "Ni shasum ni sha256sum : impossible de calculer une empreinte."
+  fi
+}
+ais_lock_fingerprint() { ais_sha256 "${1}"; }
+
 # Arrêt gracieux puis brutal : SIGTERM, attente, puis SIGKILL.
 # Un modèle de 40 Go en mémoire met plusieurs secondes à être libéré ; tuer
 # trop vite laisse la mémoire unifiée occupée jusqu'au ramasse-miettes du noyau.

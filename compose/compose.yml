@@ -39,8 +39,9 @@
 #
 #  PROFILS COMPOSE (stratégie « serverless local », zéro RAM au repos)
 #  ------------------------------------------------------------------
-#      core      services permanents        Open WebUI, AnythingLLM, ai-bus,
-#                                           Qdrant, Postgres, Redis
+#      core      services permanents        AnythingLLM, ai-bus, Qdrant,
+#                                           Postgres, Valkey
+#      ui-a      interface du scénario A    Open WebUI (ui-b : LibreChat)
 #      ondemand  démarrés à la demande      n8n, SearXNG
 #  Un service sans profil démarrerait toujours : tous en ont un, exprès.
 # =============================================================================
@@ -234,11 +235,13 @@ services:
       #     {url, path, auth_type, key} est accepté au démarrage mais l'outil
       #     n'apparaît jamais dans la conversation.
       #
-      #  2. CETTE VARIABLE N'EST PAS DOCUMENTÉE EN AMONT. Elle existe et
-      #     fonctionne, mais elle ne figure pas dans la référence des variables
-      #     d'environnement d'Open WebUI : son format peut donc changer sans
-      #     préavis ni note de version. Après toute montée de version, vérifier
-      #     que l'outil est toujours listé dans la conversation.
+      #  2. CETTE VARIABLE EST UNE « PersistentConfig ». Elle est lue dans
+      #     backend/open_webui/config.py (vérifié en v0.13/0.14) puis RANGÉE EN
+      #     BASE : au démarrage suivant, c'est la valeur en base qui gagne, pas
+      #     celle de l'environnement. Modifier ce bloc après le premier
+      #     démarrage n'a donc aucun effet tant qu'on ne corrige pas la
+      #     connexion dans Paramètres → Outils externes. Après toute montée de
+      #     version, vérifier que l'outil est toujours listé dans la conversation.
       #
       #  3. IL FAUT PARFOIS « VALIDER » UNE FOIS DANS L'INTERFACE. Sur certaines
       #     versions, la connexion déclarée par variable n'est pas persistée en
@@ -268,8 +271,12 @@ services:
         "description":"RAG, image, audio, fichiers et recherche web"}}]
 
       # --- Recherche web privée via SearXNG ---
-      ENABLE_RAG_WEB_SEARCH: ${OPENWEBUI_ENABLE_RAG_WEB_SEARCH}
-      RAG_WEB_SEARCH_ENGINE: ${OPENWEBUI_RAG_WEB_SEARCH_ENGINE}
+      #  ⚠ ENABLE_WEB_SEARCH / WEB_SEARCH_ENGINE : les anciens noms
+      #    (ENABLE_RAG_WEB_SEARCH, RAG_WEB_SEARCH_ENGINE) ne sont plus lus par
+      #    Open WebUI. Ils l'étaient ici jusqu'en v1.7 : la recherche web restait
+      #    éteinte sans un mot. Le contrôle 35 refuse désormais les noms retirés.
+      ENABLE_WEB_SEARCH: ${OPENWEBUI_ENABLE_WEB_SEARCH}
+      WEB_SEARCH_ENGINE: ${OPENWEBUI_WEB_SEARCH_ENGINE}
       SEARXNG_QUERY_URL: "http://searxng:8080/search?q=<query>&format=json"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/health || exit 1"]
@@ -327,6 +334,10 @@ services:
       STORAGE_DIR: "/app/server/storage"
       SERVER_PORT: "3001"
       JWT_SECRET: ${ANYTHINGLLM_JWT_SECRET}
+      # Chiffrement des identifiants stockés : fixés ici pour survivre à la
+      # recréation du conteneur (sinon régénérés à chaque fois, voir .env).
+      SIG_KEY: ${ANYTHINGLLM_SIG_KEY}
+      SIG_SALT: ${ANYTHINGLLM_SIG_SALT}
       DISABLE_TELEMETRY: "true"
       # --- LLM : « Generic OpenAI » pointé sur LiteLLM ---
       LLM_PROVIDER: ${ANYTHINGLLM_LLM_PROVIDER}
@@ -338,7 +349,14 @@ services:
       EMBEDDING_ENGINE: ${ANYTHINGLLM_EMBEDDING_ENGINE}
       EMBEDDING_BASE_PATH: ${LITELLM_URL_FROM_CONTAINER}/v1
       EMBEDDING_MODEL_PREF: "local-embed"
-      EMBEDDING_API_KEY: ${LITELLM_KEY_RAG}
+      #  ⚠ GENERIC_OPEN_AI_EMBEDDING_API_KEY, ET NON EMBEDDING_API_KEY.
+      #    Le moteur « generic-openai » d'AnythingLLM lit cette variable-ci et
+      #    aucune autre (server/utils/EmbeddingEngines/genericOpenAi). Le nom
+      #    générique, utilisé ici jusqu'en v1.7, était ignoré : chaque
+      #    vectorisation partait vers LiteLLM SANS CLÉ et recevait un 401.
+      #    L'ingestion documentaire — la raison d'être d'AnythingLLM — échouait
+      #    donc entièrement, avec un message qui ne parlait que d'embeddings.
+      GENERIC_OPEN_AI_EMBEDDING_API_KEY: ${LITELLM_KEY_RAG}
       # Taille des passages, en tokens. 512-1024 est le compromis usuel :
       # assez grand pour porter du sens, assez petit pour rester précis.
       EMBEDDING_MODEL_MAX_CHUNK_LENGTH: "1024"
@@ -453,36 +471,39 @@ services:
       start_period: 20s
 
   # ---------------------------------------------------------------------------
-  #  REDIS — cache de réponses LiteLLM
+  #  VALKEY — cache de réponses LiteLLM   (remplace Redis depuis v1.8, ADR-009)
   # ---------------------------------------------------------------------------
   #  Première ligne de défense budgétaire : deux appels identiques ne sont
   #  facturés qu'une fois. En usage agentique (relances, boucles), le taux de
   #  succès dépasse souvent 20 %.
   #  Politique `allkeys-lru` + `maxmemory` : le cache ne peut PAS grossir sans
   #  limite ; il évince les entrées les moins récemment utilisées.
+  #
+  #  POURQUOI VALKEY : même protocole que Redis, licence BSD-3 là où Redis 8
+  #  est sous AGPL/SSPL/RSAL. LiteLLM lui parle exactement comme à Redis.
   # ---------------------------------------------------------------------------
-  redis:
+  valkey:
     <<: *common
-    image: ${REDIS_IMAGE}
-    container_name: ${AI_STACK_PROJECT}-redis
+    image: ${VALKEY_IMAGE}
+    container_name: ${AI_STACK_PROJECT}-valkey
     profiles: ["core"]
     ports:
-      - "${LOOPBACK_ADDR}:${REDIS_PORT}:6379"
+      - "${LOOPBACK_ADDR}:${VALKEY_PORT}:6379"
     volumes:
-      - ${AI_STACK_DATA}/redis:/data
+      - ${AI_STACK_DATA}/valkey:/data
     networks:
       - backend
     labels:
-      com.aistack.service: "redis"
+      com.aistack.service: "valkey"
       com.aistack.tier: "database"
     command:
-      - "redis-server"
+      - "valkey-server"
       - "--requirepass"
-      - "${REDIS_PASSWORD}"
+      - "${VALKEY_PASSWORD}"
       - "--maxmemory"
-      - "${REDIS_MAXMEMORY}"
+      - "${VALKEY_MAXMEMORY}"
       - "--maxmemory-policy"
-      - "${REDIS_MAXMEMORY_POLICY}"
+      - "${VALKEY_MAXMEMORY_POLICY}"
       # `appendonly no` : c'est un cache. Perdre son contenu au redémarrage
       # n'a aucune conséquence, et on épargne des écritures SSD permanentes.
       - "--appendonly"
@@ -490,14 +511,14 @@ services:
       - "--save"
       - ""
     healthcheck:
-      test: ["CMD-SHELL", "redis-cli -a \"$$REDIS_PASSWORD\" ping | grep -q PONG"]
+      test: ["CMD-SHELL", "valkey-cli --no-auth-warning -a \"$$VALKEY_PASSWORD\" ping | grep -q PONG"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 10s
     environment:
       TZ: ${AI_STACK_TZ}
-      REDIS_PASSWORD: ${REDIS_PASSWORD}
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD}
 
   # ---------------------------------------------------------------------------
   #  AI-BUS — LE BUS DE CAPACITÉS
@@ -527,7 +548,7 @@ services:
     build:
       context: ${AI_STACK_ROOT}/services/ai-bus
       dockerfile: Dockerfile
-    image: ${AI_STACK_PROJECT}/ai-bus:1.0.0
+    image: ${AI_STACK_PROJECT}/ai-bus:1.1.0
     container_name: ${AI_STACK_PROJECT}-ai-bus
     profiles: ["core"]
 
@@ -685,23 +706,37 @@ services:
       N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE}
       N8N_DIAGNOSTICS_ENABLED: ${N8N_DIAGNOSTICS_ENABLED}
       N8N_VERSION_NOTIFICATIONS_ENABLED: ${N8N_VERSION_NOTIFICATIONS_ENABLED}
-      # Endpoint LLM des nœuds IA : LiteLLM avec la clé `automation`.
-      OPENAI_API_BASE_URL: ${LITELLM_URL_FROM_CONTAINER}/v1
-      OPENAI_API_KEY: ${LITELLM_KEY_AUTOMATION}
-      # ⭐ Bus de capacités : c'est ce qui permet à un workflow n8n de chercher
-      # dans le corpus, de transcrire un enregistrement ou de générer une
-      # image — via un simple nœud HTTP Request. Sans cette adresse, n8n ne
-      # sait que causer aux modèles, pas travailler sur vos données.
-      AIBUS_URL: ${AIBUS_URL_FROM_CONTAINER}
-      AIBUS_API_KEY: ${AIBUS_API_KEY}
+      # Le fichier de réglages de n8n contient la clé de chiffrement : n8n
+      # refuse de démarrer s'il est lisible par d'autres que son propriétaire.
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      #  Le bac à sable n'est lisible par les nœuds de fichiers QUE s'il figure
+      #  ici : depuis n8n 2.0, la valeur par défaut est ~/.n8n-files seulement.
+      N8N_RESTRICT_FILE_ACCESS_TO: ${N8N_RESTRICT_FILE_ACCESS_TO}
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: ${N8N_BLOCK_ENV_ACCESS_IN_NODE}
+      #  ⚠ LiteLLM ET LE BUS NE SONT PLUS DÉCLARÉS PAR L'ENVIRONNEMENT.
+      #    Jusqu'en v1.7, ce bloc passait OPENAI_API_BASE_URL, OPENAI_API_KEY,
+      #    AIBUS_URL et AIBUS_API_KEY au conteneur. Aucun nœud n8n ne les lit :
+      #    les nœuds OpenAI prennent leur URL et leur clé dans un IDENTIFIANT,
+      #    et depuis n8n 2.0 les expressions ne voient plus l'environnement
+      #    (N8N_BLOCK_ENV_ACCESS_IN_NODE). Ces quatre lignes ne servaient donc
+      #    qu'à exposer deux clés de plus dans `docker inspect`.
+      #    → Les deux connexions se créent UNE fois comme identifiants n8n
+      #      (chiffrés par N8N_ENCRYPTION_KEY) — procédure : ARCHITECTURE.md §6,
+      #      « n8n — brancher LiteLLM et le bus ». URL vues depuis n8n :
+      #        LiteLLM  ${LITELLM_URL_FROM_CONTAINER}/v1   clé LITELLM_KEY_AUTOMATION
+      #        bus      ${AIBUS_URL_FROM_CONTAINER}         clé AIBUS_API_KEY (Bearer)
       # Purge automatique de l'historique d'exécution : sans elle, la base
       # SQLite de n8n grossit indéfiniment (chaque exécution stocke ses
-      # données d'entrée/sortie).
+      # données d'entrée/sortie). SQLite en mode « pooled » (WAL), seul pilote
+      # depuis n8n 2.0 — rien à régler.
       EXECUTIONS_DATA_PRUNE: "true"
       EXECUTIONS_DATA_MAX_AGE: "168"        # heures → 7 jours
       EXECUTIONS_DATA_PRUNE_MAX_COUNT: "5000"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:5678/healthz >/dev/null || exit 1"]
+      #  Node, et non wget : node est garanti dans l'image (n8n EST une
+      #  application Node), alors que les utilitaires de l'image de base ont
+      #  changé plusieurs fois entre les versions majeures.
+      test: ["CMD-SHELL", "node -e \"require('http').get('http://localhost:5678/healthz',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))\""]
       interval: 60s
       timeout: 10s
       retries: 3
@@ -722,8 +757,18 @@ services:
     profiles: ["ondemand"]
     ports:
       - "${SEARXNG_BIND}:${SEARXNG_PORT}:8080"
+    #  ⚠ UTILISATEUR NON PRIVILÉGIÉ, ET CONFIGURATION EN LECTURE SEULE.
+    #    L'image démarre en root par défaut : son script d'entrée fait alors un
+    #    `chown -R searxng:searxng` du répertoire de configuration MONTÉ — c'est-
+    #    à-dire de conf/searxng, un dossier de CE dépôt — puis lance le serveur
+    #    en root. Avec `cap_drop: ALL` (ci-dessous) le chown échoue ; sans, il
+    #    réussit et modifie les fichiers de l'hôte. Les deux sont faux.
+    #    Sous l'utilisateur 977 (celui de l'image), le script ne tente plus
+    #    rien et le serveur tourne sans privilège. settings.yml est en 644 :
+    #    lisible, et il n'a aucune raison d'être écrit par le conteneur.
+    user: "977:977"
     volumes:
-      - ${AI_STACK_CONF}/searxng:/etc/searxng:rw
+      - ${AI_STACK_CONF}/searxng:/etc/searxng:ro
     networks:
       - frontend
     labels:
@@ -734,11 +779,14 @@ services:
       # URL de base annoncée par l'application (liens, formulaires).
       SEARXNG_BASE_URL: "http://${SEARXNG_BIND}:${SEARXNG_PORT}/"
       SEARXNG_SECRET: ${SEARXNG_SECRET}
+      FORCE_OWNERSHIP: "false"
     cap_drop:
       # SearXNG n'a besoin d'aucune capability Linux privilégiée.
       - ALL
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:8080/healthz >/dev/null || exit 1"]
+      #  L'interpréteur du venv de SearXNG, par son chemin : c'est le seul
+      #  outil dont la présence dans l'image est garantie par construction.
+      test: ["CMD-SHELL", "/usr/local/searxng/.venv/bin/python -c \"import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8080/healthz',timeout=5).status==200 else 1)\""]
       interval: 60s
       timeout: 10s
       retries: 3

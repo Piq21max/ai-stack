@@ -101,9 +101,17 @@ ais_debug "  cache HF : ${HF_HOME}"
 #
 #  ⚠ L'adresse d'écoute est EXPLICITE. Le défaut du projet amont est 0.0.0.0,
 #    ce qui exposerait la transcription de vos enregistrements au réseau local.
+#  --allowed-origins : mlx-audio accepte « * » par défaut, ce qui laisse
+#    n'importe quelle page web ouverte sur la machine interroger le service et
+#    lire ses réponses. Aucun navigateur n'a à l'appeler : loopback seulement.
+#  --log-dir : sans lui, mlx-audio écrit ses journaux dans « ./logs » du
+#    RÉPERTOIRE COURANT — c'est-à-dire là où l'on se trouvait en tapant la
+#    commande, hors de l'arborescence et hors de la rotation newsyslog.
 nohup "${AUDIO_VENV}/bin/python" -m mlx_audio.server \
   --host "${AUDIO_BIND}" \
   --port "${AUDIO_PORT}" \
+  --allowed-origins "${AUDIO_ALLOWED_ORIGINS}" \
+  --log-dir "${AI_STACK_LOGS}/${SERVICE_NAME}" \
   >>"${LOG_FILE}" 2>&1 &
 AUDIO_PID=$!
 

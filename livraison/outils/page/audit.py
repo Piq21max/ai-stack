@@ -3,19 +3,15 @@
 Reproduit le rendu PUBLIÉ (squelette exact de l'outil Artifact, page dans une
 iframe comme chez le visualiseur) puis MESURE la page au lieu de la regarder.
 """
-import asyncio, json
+import asyncio, json, os, sys, tempfile
 from playwright.async_api import async_playwright
 
-HTML = open('/home/claude/artifact/v17/ai-stack-v17.html', encoding='utf-8').read()
-
-# Squelette réel, relevé sur l'artefact publié (charset, viewport, reset léger).
-SQUELETTE = ('<!doctype html><html><head><meta charset=utf8>'
-  '<meta name=viewport content="width=device-width,initial-scale=1">'
-  '<style>:root{color-scheme:light}body{margin:0;padding:0;'
-  'font:14px -apple-system,BlinkMacSystemFont,sans-serif;background:#faf9f5;'
-  'color:#141413}img{max-width:100%}[hidden]{display:none!important}</style>'
-  '</head><body>' + HTML + '</body></html>')
-open('/tmp/publie.html', 'w', encoding='utf-8').write(SQUELETTE)
+#  Chemins déduits de l'emplacement du script (livraison/outils/page/).
+#  La page livrée est désormais un document HTML complet (build_page.py pose
+#  lui-même l'enveloppe doctype/head/body) : on l'ouvre telle quelle.
+ICI = os.path.dirname(os.path.abspath(__file__))
+PAGE = os.path.abspath(os.path.join(ICI, '..', '..', 'ai-stack-page-web.html'))
+CAPTURES = os.environ.get('AUDIT_CAPTURES') or tempfile.mkdtemp(prefix='audit-page-')
 
 AUDIT = r"""() => {
   const de = document.documentElement, b = document.body;
@@ -60,19 +56,27 @@ async def main():
                                   ('tablette', 820, 1180, 'light'),
                                   ('mobile', 390, 844, 'light')):
             pg = await b.new_page(viewport={'width': w, 'height': h}, color_scheme=scheme)
-            await pg.goto('file:///tmp/publie.html')
+            await pg.goto('file://' + PAGE)
             #  ⚠ scroll-behavior: smooth fait durer un saut de 5 000 px bien plus
             #    que l'attente : sans cette neutralisation, les deux captures
             #    « haut » et « milieu » sont identiques et on croit à un blocage.
             await pg.add_style_tag(content='html{scroll-behavior:auto!important}')
             await pg.wait_for_timeout(600)
             res = await pg.evaluate(AUDIT)
+            ECHECS.extend('%s : %s' % (nom, k) for k in ('defileHorizontal',) if res[k])
+            if res['ancresManquantes']:
+                ECHECS.append('%s : %d ancre(s) morte(s)' % (nom, res['ancresManquantes']))
             print('══', nom, '(%dx%d, %s)' % (w, h, scheme))
             print(json.dumps(res, ensure_ascii=False, indent=2))
-            await pg.screenshot(path='/home/claude/artifact/v17/A-%s-haut.png' % nom)
+            await pg.screenshot(path=os.path.join(CAPTURES, 'A-%s-haut.png' % nom))
             await pg.evaluate('window.scrollTo(0, 5200)')
             await pg.wait_for_timeout(300)
-            await pg.screenshot(path='/home/claude/artifact/v17/A-%s-mil.png' % nom)
+            await pg.screenshot(path=os.path.join(CAPTURES, 'A-%s-mil.png' % nom))
             await pg.close()
         await b.close()
+ECHECS = []
 asyncio.run(main())
+print('captures :', CAPTURES)
+if ECHECS:
+    print('✗ ' + '\n✗ '.join(ECHECS)); sys.exit(1)
+print('✓ ni défilement horizontal ni ancre morte, aux quatre tailles')

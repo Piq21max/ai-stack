@@ -8,9 +8,9 @@
 #  ------------------------------------------------------
 #  Docker Desktop est volontairement EXCLU : depuis 2021, son usage en
 #  entreprise (au-delà de certains seuils d'effectif ou de chiffre d'affaires)
-#  requiert un abonnement payant. Colima + le client Docker en ligne de
-#  commande couvrent l'intégralité de nos besoins sous licence Apache 2.0 et
-#  MIT — sans interface graphique superflue ni service de télémétrie résident.
+#  requiert un abonnement payant. Colima (MIT) + le client Docker en ligne
+#  de commande (Apache 2.0) couvrent l'intégralité de nos besoins — sans
+#  interface graphique superflue ni service de télémétrie résident.
 #
 #  NOTE SUR LE FORMULE `docker`
 #  ----------------------------
@@ -27,6 +27,9 @@ export AI_STACK_ROOT
 
 # shellcheck source=../bin/lib/common.sh
 . "${AI_STACK_ROOT}/bin/lib/common.sh"
+# .env n'existe pas forcément encore à cette étape : on le lit s'il est là
+# (pour AI_STACK_PYTHON_VERSION), sans l'exiger.
+[ -f "${AI_STACK_ROOT}/.env" ] && ais_load_env
 
 ais_assert_macos_arm
 ais_require_cmd brew "Installez Homebrew :  /bin/bash -c \"\$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)\""
@@ -48,7 +51,7 @@ install_formula() {
 }
 
 ais_header "Runtime de conteneurs (alternative libre à Docker Desktop)"
-install_formula colima          "VM Linux légère : héberge le démon Docker (Apache 2.0)"
+install_formula colima          "VM Linux légère : héberge le démon Docker (MIT)"
 install_formula docker          "client CLI Docker (le démon vit dans Colima)"
 install_formula docker-compose  "orchestration multi-conteneurs (plugin v2)"
 install_formula lima            "socle de virtualisation utilisé par Colima"
@@ -69,7 +72,10 @@ install_formula coreutils       "fournit gtimeout : borne la durée d'exécution
 install_formula watch           "supervision en continu (watch ai-manager.sh status)"
 
 ais_header "Python et compilation"
-install_formula python@3.12     "interpréteur des venvs (LiteLLM, MLX, ComfyUI, agents)"
+#  La version vient de .env (AI_STACK_PYTHON_VERSION) quand il existe déjà ;
+#  sinon 3.12, celle pour laquelle les verrous de conf/python/ sont calculés.
+PY_VERSION="${AI_STACK_PYTHON_VERSION:-3.12}"
+install_formula "python@${PY_VERSION}" "interpréteur des venvs (LiteLLM, MLX, ComfyUI, agents)"
 install_formula uv              "gestionnaire de paquets Python rapide (installation des venvs)"
 install_formula git             "clonage de ComfyUI et de ses nœuds personnalisés"
 install_formula cmake           "compilation de certaines extensions natives"
@@ -89,11 +95,47 @@ else
 fi
 
 # -----------------------------------------------------------------------------
+#  GREFFON « docker compose » — LE RENDRE VISIBLE AU CLIENT DOCKER
+# -----------------------------------------------------------------------------
+#  ⚠ ÉTAPE ABSENTE JUSQU'EN v1.7, ET ELLE BLOQUAIT TOUTE L'INSTALLATION.
+#    Le formule Homebrew `docker-compose` dépose le greffon dans
+#    $(brew --prefix)/lib/docker/cli-plugins — un répertoire que le client
+#    Docker NE CONSULTE PAS par défaut. Homebrew l'indique dans ses
+#    « caveats », que personne ne relit. Résultat : `docker compose` répondait
+#    « 'compose' is not a docker command », et chaque commande de la stack
+#    (start containers, status, backup…) échouait sur la première installation.
+#    On déclare donc le répertoire dans ~/.docker/config.json — en FUSIONNANT
+#    avec un fichier existant, jamais en l'écrasant (il peut contenir des
+#    identifiants de registre).
+ais_header "Greffon docker compose"
+plugin_dir="$(brew --prefix)/lib/docker/cli-plugins"
+docker_cfg="${HOME}/.docker/config.json"
+if docker compose version >/dev/null 2>&1; then
+  ais_ok "docker compose déjà reconnu ($(docker compose version --short 2>/dev/null || echo '?'))"
+else
+  mkdir -p "${HOME}/.docker"
+  if [ -s "${docker_cfg}" ]; then
+    tmp_cfg="$(mktemp)"
+    jq --arg d "${plugin_dir}" \
+       '.cliPluginsExtraDirs = (((.cliPluginsExtraDirs // []) + [$d]) | unique)' \
+       "${docker_cfg}" > "${tmp_cfg}" \
+      || ais_die 65 "${docker_cfg} n'est pas du JSON valide — corrigez-le, puis relancez."
+    mv "${tmp_cfg}" "${docker_cfg}"
+  else
+    printf '{\n  "cliPluginsExtraDirs": ["%s"]\n}\n' "${plugin_dir}" > "${docker_cfg}"
+  fi
+  docker compose version >/dev/null 2>&1 \
+    || ais_die 69 "docker compose reste introuvable malgré ${docker_cfg}.
+       Vérifiez :  ls \"${plugin_dir}\"   (docker-compose doit y figurer)"
+  ais_ok "docker compose reconnu via ${docker_cfg}"
+fi
+
+# -----------------------------------------------------------------------------
 #  VÉRIFICATION FINALE
 # -----------------------------------------------------------------------------
 ais_header "Vérification"
 missing=0
-for cmd in colima docker ollama llama-server ffmpeg tailscale socat jq bc git python3; do
+for cmd in colima docker ollama llama-server ffmpeg tailscale socat jq bc git uv "python${PY_VERSION}"; do
   if ais_has "${cmd}"; then
     ais_row "${cmd}" "OK" "${C_GREEN}" "$(command -v "${cmd}")"
   else
@@ -115,7 +157,7 @@ cat <<AIDE
 
   Rappel — ce qui n'est VOLONTAIREMENT pas installé :
     Docker Desktop  → licence commerciale au-delà de certains seuils.
-                      Colima le remplace intégralement, sous Apache 2.0.
+                      Colima le remplace intégralement, sous licence MIT.
     Ollama.app      → lancée par launchd sans notre environnement ; on
                       utilise le binaire en ligne de commande, piloté par
                       scripts/start-ollama.sh.

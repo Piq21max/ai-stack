@@ -22,6 +22,16 @@ const WHITE  = 'FFFFFF';
 const H = 'Cambria';      // titres — empattements, contraste avec le corps
 const B = 'Calibri';      // corps
 
+//  Nombres LUS dans le dépôt, jamais recopiés : la présentation annonçait encore
+//  « 32 contrôles » et « six décisions » une version plus tard.
+const fs = require('fs'), path = require('path');
+const RACINE = path.join(__dirname, '..', '..', '..');
+const N_CONTROLES = (fs.readFileSync(path.join(RACINE, 'scripts', 'verify-coherence.py'), 'utf8')
+  .match(/\((\d+)\) sont nés/) || [, '?'])[1];
+const N_ADR = fs.readdirSync(path.join(RACINE, 'docs', 'adr')).filter((f) => /^ADR-.*\.md$/.test(f)).length;
+const N_ADR_MOT = { 6: 'six', 7: 'sept', 8: 'huit', 9: 'neuf', 10: 'dix', 11: 'onze', 12: 'douze' }[N_ADR] || String(N_ADR);
+const majuscule = (t) => t.charAt(0).toUpperCase() + t.slice(1);
+
 const W = 13.333, HT = 7.5, M = 0.7;   // largeur, hauteur, marge
 
 const p = new pptxgen();
@@ -715,7 +725,7 @@ async function build() {
       x: M + 1.1, y: 5.32, w: 5.8, h: 0.9, isTextBox: true, margin: 0,
       fontFace: B, fontSize: 13, bold: true, color: FOREST, lineSpacing: 18, valign: 'middle',
     });
-    const st = [['32', 'contrôles de cohérence,\nà froid'], ['22', 'tests du composant\nle plus sensible'],
+    const st = [[N_CONTROLES, 'contrôles de cohérence,\nà froid'], ['22', 'tests du composant\nle plus sensible'],
                 ['100 %', 'ont été vus échouer\navant d’être gardés']];
     st.forEach(([v, l], i) => stat(s, 8.4, 1.95 + i * 1.62, 4.2, v, l.replace('\n', ' ')));
     s.addNotes("Analogie : le détecteur de fumée. Tout le monde en installe un ; presque " +
@@ -769,19 +779,19 @@ async function build() {
     titreClair(s, 'ÉTAT D’AVANCEMENT', 'Ce qui est prêt, et ce qui reste à faire');
     const cols = [
       ['check', 'Écrit et relu', FOREST, [
-        'Les deux scénarios, ligne à ligne.',
-        'Six décisions d’architecture documentées.',
-        '23 000 lignes, dont un tiers de commentaires.',
+        'Les deux scénarios, ligne à ligne — deux relectures complètes.',
+        `${majuscule(N_ADR_MOT)} décisions d’architecture documentées.`,
+        'Plus de 27 000 lignes, dont un tiers de commentaires.',
       ]],
       ['shield', 'Éprouvé mécaniquement', FOREST, [
-        '32 contrôles de cohérence, à froid.',
-        'Le tableau de bord et la génération des secrets, réellement exécutés.',
-        'Chaque contrôle vu échouer.',
+        `${N_CONTROLES} contrôles de cohérence, chacun vu échouer.`,
+        'L’installation entière rejouée dans un Mac simulé.',
+        'Rejoué automatiquement à chaque modification publiée.',
       ]],
       ['clock', 'Reste à faire sur le Mac', TERRA, [
-        'Construire les images des services.',
-        'Vérifier que les versions épinglées existent.',
-        'Une seule commande couvre ces cinq points.',
+        'Installer pour de vrai, puis lancer le diagnostic complet.',
+        'Télécharger les nouveaux modèles (environ 70 Go).',
+        'Vérifier chaque fournisseur cloud par un appel de test.',
       ]],
     ];
     const w = (W - 2 * M - 2 * 0.4) / 3;
@@ -843,7 +853,7 @@ async function build() {
       });
       y += 0.95;
     });
-    s.addText('Documentation complète : docs/ARCHITECTURE.md et les six décisions d’architecture (docs/adr/).', {
+    s.addText(`Documentation complète : docs/ARCHITECTURE.md et les ${N_ADR_MOT} décisions d’architecture (docs/adr/).`, {
       x: M, y: 6.15, w: W - 2 * M, h: 0.4, isTextBox: true, margin: 0,
       fontFace: B, fontSize: 12, italic: true, color: '8FA396',
     });
@@ -851,7 +861,8 @@ async function build() {
       "ARCHITECTURE.md — il est écrit pour être lu par quelqu'un d'extérieur au projet.");
   }
 
-  await p.writeFile({ fileName: '/home/claude/build/deck/ai-stack-presentation.pptx' });
+  // Chemin déduit de l'emplacement du script (livraison/outils/presentation/).
+  await p.writeFile({ fileName: path.join(__dirname, '..', '..', 'ai-stack-presentation.pptx') });
   console.log('Écrit : ai-stack-presentation.pptx');
 }
 

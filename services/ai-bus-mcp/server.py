@@ -61,6 +61,7 @@ import sys
 
 import httpx2
 from fastmcp import FastMCP
+from fastmcp.server.providers.openapi import MCPType, RouteMap
 
 # -----------------------------------------------------------------------------
 #  RÉGLAGES — tous depuis l'environnement (principe n°5)
@@ -226,10 +227,19 @@ def charger_schema() -> dict:
 #        boucle est VISIBLE (`docker ps`, `doctor librechat`), ce qui est
 #        exactement le comportement voulu : mieux vaut une panne qui se voit
 #        qu'une façade vivante sans outil.
+#  ROUTES EXCLUES : celles du tag « système » (aujourd'hui /health).
+#  Par défaut FastMCP transforme CHAQUE route en outil. /health serait alors
+#  proposé au modèle comme une capacité — un outil qui ne fait rien d'utile pour
+#  l'utilisateur, mais qui consomme une place dans la liste et des jetons à
+#  chaque conversation. Le diagnostic du bus reste l'affaire de `doctor bus`.
+#  tests/unit/test_ai_bus_mcp.py vérifie la liste d'outils obtenue.
+ROUTES_EXCLUES = [RouteMap(tags={"système"}, mcp_type=MCPType.EXCLUDE)]
+
 mcp = FastMCP.from_openapi(
     openapi_spec=charger_schema(),
     client=client,
     name="ai-stack — bus de capacités",
+    route_maps=ROUTES_EXCLUES,
 )
 
 

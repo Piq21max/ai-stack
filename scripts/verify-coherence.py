@@ -21,7 +21,7 @@
 #
 #  POURQUOI CHAQUE CONTRÔLE EXISTE
 #  -------------------------------
-#  Aucun n'est théorique. Les TRENTE-TROIS (33) sont nés d'un défaut RÉEL trouvé
+#  Aucun n'est théorique. Les TRENTE-CINQ (35) sont nés d'un défaut RÉEL trouvé
 #  dans ce projet, et chacun aurait empêché sa livraison :
 #
 #  Le nombre entre parenthèses ci-dessus n'est pas décoratif : le contrôle 28
@@ -64,8 +64,12 @@
 #                                 rien ne distingue écarté d'oublié
 #  32  Renvois vers les ADR       six ADR cités, zéro livré dans l'archive
 #  33  Listes Markdown avalées   six listes d’ADR rendues en tirets bruts
+#  34  Dépendances verrouillées  venvs sans version : LiteLLM piégé deux fois
+#                                 sur PyPI en 2026, accès à toutes les clés
+#  35  Variables retirées amont  ⭐ recherche web et embeddings d'AnythingLLM
+#                                 éteints par des noms que plus rien ne lit
 #
-#  LES SEPT ⭐ SONT LA RAISON D'ÊTRE DU SCRIPT. Ce sont des pannes qui laissent
+#  LES HUIT ⭐ SONT LA RAISON D'ÊTRE DU SCRIPT. Ce sont des pannes qui laissent
 #  TOUS LES VOYANTS AU VERT : `docker ps` dit `healthy`, `ai-manager.sh status`
 #  affiche des lignes vertes, et la stack se contente de ne pas faire son
 #  travail — ou de facturer sans compter. Un contrôle qui ne peut pas échouer
@@ -1090,7 +1094,16 @@ else:
 #    cohérence interne, pas que la version épinglée existe ni que son API est
 #    celle qu'on appelle. `scripts/verify-scenario-b.sh`, à lancer sur le Mac,
 #    couvre ce que celui-ci ne peut pas atteindre.
-print(u"\n[25] Imports Python vs requirements.txt de chaque service")
+#
+#  ⚠ RÉÉCRIT EN v1.8, ET LA RAISON EST LA DOCTRINE MÊME DE CE SCRIPT.
+#    Les services sont passés de requirements.txt à requirements.in (ce que
+#    l'on veut) + requirements.lock.txt (versions et empreintes exactes). Le
+#    contrôle sautait tout service SANS requirements.txt — il aurait donc sauté
+#    TOUS les services, en silence, et conclu « aucun service avec
+#    requirements.txt » : un contrôle devenu incapable d'échouer, le jour même
+#    où il changeait de sujet. Il exige désormais les DEUX fichiers, et que
+#    chaque paquet importé figure dans l'un ET dans l'autre.
+print(u"\n[25] Imports Python vs requirements.in et verrou de chaque service")
 
 #  Correspondance nom de module → nom de distribution, quand ils diffèrent.
 #  La liste est courte et explicite : la deviner par heuristique produirait des
@@ -1114,16 +1127,27 @@ if not STDLIB:
         u"paquets tiers et ne conclut rien" % sys.version.split()[0])
 
 souci25 = 0
-for svc_dir in sorted(_g.glob('services/*/')):
-    req = os.path.join(svc_dir, 'requirements.txt')
+services25 = sorted(_g.glob('services/*/'))
+if not services25:
+    bad(u"aucun répertoire services/*/ : le bus et sa façade ont disparu ?")
+for svc_dir in services25:
+    req = os.path.join(svc_dir, 'requirements.in')
+    verrou = os.path.join(svc_dir, 'requirements.lock.txt')
     pys = _g.glob(os.path.join(svc_dir, '*.py'))
-    if not os.path.isfile(req) or not pys:
+    if not pys:
+        continue
+    if not os.path.isfile(req) or not os.path.isfile(verrou):
+        bad(u"%s : requirements.in ET requirements.lock.txt sont exigés "
+            u"(le Dockerfile installe depuis le verrou)" % svc_dir.rstrip('/'))
+        souci25 += 1
         continue
     declares = set()
     for ligne in io.open(req, encoding='utf-8'):
         ligne = ligne.split('#')[0].strip()
         if ligne:
-            declares.add(re.split(r'[<>=~\[]', ligne)[0].strip().lower())
+            declares.add(re.split(r'[<>=~!\[ ]', ligne)[0].strip().lower())
+    verrouilles = set(m.group(1).lower() for m in re.finditer(
+        r'^([A-Za-z0-9_.\-]+)==', io.open(verrou, encoding='utf-8').read(), re.M))
 
     importes = set()
     for f in pys:
@@ -1140,20 +1164,18 @@ for svc_dir in sorted(_g.glob('services/*/')):
         if mod in STDLIB or mod.startswith('_'):
             continue
         paquet = MODULE_VERS_PAQUET.get(mod, mod).lower()
-        if paquet not in declares:
+        if paquet not in declares or paquet not in verrouilles:
             manquants.append((mod, paquet))
     if manquants:
         for mod, paquet in manquants:
-            bad(u"%s importe « %s » (paquet %s) qui n'est PAS dans %s — l'image "
-                u"se construirait sans erreur, puis le conteneur échouerait au "
-                u"démarrage sur un ModuleNotFoundError"
-                % (svc_dir.rstrip('/'), mod, paquet, req))
+            bad(u"%s importe « %s » (paquet %s) absent de requirements.in ou du "
+                u"verrou — l'image se construirait, puis le conteneur échouerait "
+                u"au démarrage sur un ModuleNotFoundError"
+                % (svc_dir.rstrip('/'), mod, paquet))
             souci25 += 1
     else:
-        good(u"%-24s %d import(s) tiers, tous déclarés"
+        good(u"%-24s %d import(s) tiers, tous déclarés ET verrouillés"
              % (svc_dir.rstrip('/'), len([m for m in importes if m not in STDLIB])))
-if souci25 == 0 and not _g.glob('services/*/requirements.txt'):
-    good(u"aucun service avec requirements.txt")
 
 # --- 26. chaque service déclare TZ (le piège des clés de fusion YAML) -------
 #  POURQUOI — UNE ANCRE NE FUSIONNE PAS `environment`, ELLE EST REMPLACÉE.
@@ -1310,7 +1332,7 @@ _inventaire28 = _entete28.split(u"chacun aurait empêché sa livraison", 1)[-1]
 #    couper plus loin laissait le ⭐ de cette phrase dans l'inventaire et
 #    faisait compter six étoiles pour cinq contrôles — le contrôle échouait
 #    sur sa propre lecture. Vu en le testant, pas en le relisant.
-_inventaire28 = re.split(r'#\s+LES [A-ZÀ-Ü]+ ⭐', _inventaire28, 1)[0]
+_inventaire28 = re.split(r'#\s+LES [A-ZÀ-Ü]+ ⭐', _inventaire28, maxsplit=1)[0]
 
 #  a) les contrôles réellement exécutés, dans l'ordre d'apparition
 _executes = [int(n) for n in re.findall(r'^print\(u"\\n\[(\d+)\]', _src28, re.M)]
@@ -1669,7 +1691,8 @@ finally:
 #  POURQUOI — L'OUBLI DE SAUVEGARDE NE SE VOIT QU'À LA RESTAURATION.
 #
 #  Chaque service à état monte un répertoire de l'hôte. Trois d'entre eux ne
-#  figuraient dans aucune des deux listes de sauvegarde — data/redis (cache),
+#  figuraient dans aucune des deux listes de sauvegarde — data/redis (cache,
+#  aujourd'hui data/valkey),
 #  data/meilisearch (index dérivé) et sandbox (sas d'échange). Les trois
 #  exclusions sont justifiées ; le problème est qu'elles n'étaient écrites
 #  NULLE PART. Rien ne distinguait « écarté sciemment » d'« oublié », et le
@@ -1896,6 +1919,102 @@ else:
     good(u"les %d documents Markdown rendent leurs listes en listes (%s)"
          % (len(_docs33), _methode33))
 
+
+# --- 34. Dépendances Python verrouillées, avec empreintes -------------------
+#  POURQUOI — LiteLLM A ÉTÉ COMPROMIS DEUX FOIS SUR PyPI EN 2026 (ADR-007).
+#
+#  Jusqu'en v1.7, les venvs s'installaient SANS VERSION (`litellm[proxy]`,
+#  `crewai`, `torch`) et `update venvs` faisait `--upgrade`. Une installation
+#  lancée pendant la fenêtre d'une version piégée l'aurait exécutée, avec accès
+#  à .env — donc à toutes les clés cloud. Rien ne l'aurait signalé : le venv
+#  fonctionne parfaitement, il exfiltre en plus.
+#
+#  Ce contrôle exige que CHAQUE ensemble de dépendances ait son verrou, que
+#  chaque paquet du verrou porte une empreinte SHA-256, et que les deux
+#  Dockerfiles installent avec `--require-hashes`. Il refuse aussi toute ligne
+#  `pip install` ou `uv pip install` qui, dans un script, ne lirait pas un
+#  verrou : c'est la porte par laquelle une version non vérifiée rentrerait.
+print(u"\n[34] Dépendances Python verrouillées, avec empreintes")
+_verrous34 = [([u'conf/python/%s.in' % n], u'conf/python/%s.lock.txt' % n)
+              for n in ('litellm', 'mlx', 'audio', 'agents', 'comfyui')]
+_verrous34 += [([u'services/%s/requirements.in' % s], u'services/%s/requirements.lock.txt' % s)
+               for s in ('ai-bus', 'ai-bus-mcp')]
+_verrous34 += [([u'tests/requirements.in'], u'tests/requirements.lock.txt')]
+_souci34 = 0
+for _ins34, _lock34 in _verrous34:
+    if not all(os.path.isfile(x) for x in _ins34) or not os.path.isfile(_lock34):
+        bad(u"%s : verrou ou fichier .in manquant" % _lock34)
+        _souci34 += 1
+        continue
+    _txt34 = io.open(_lock34, encoding='utf-8').read()
+    _paquets34 = re.findall(r'^([A-Za-z0-9_.\-]+)==\S+', _txt34, re.M)
+    _blocs34 = re.split(r'^(?=[A-Za-z0-9_.\-]+==)', _txt34, flags=re.M)[1:]
+    _sans34 = [b.split('==')[0] for b in _blocs34 if '--hash=sha256:' not in b]
+    if not _paquets34:
+        bad(u"%s ne fige aucune version" % _lock34)
+        _souci34 += 1
+    elif _sans34:
+        bad(u"%s : %d paquet(s) SANS empreinte (%s) — `--require-hashes` "
+            u"refuserait l'installation" % (_lock34, len(_sans34), u', '.join(_sans34[:5])))
+        _souci34 += 1
+    else:
+        good(u"%-44s %3d paquets, tous avec empreinte" % (_lock34, len(_paquets34)))
+for _df34 in (u'services/ai-bus/Dockerfile', u'services/ai-bus-mcp/Dockerfile'):
+    _d34 = io.open(_df34, encoding='utf-8').read()
+    if not re.search(r'pip install[^\n]*--require-hashes[^\n]*requirements\.lock\.txt', _d34):
+        bad(u"%s n'installe pas depuis requirements.lock.txt avec --require-hashes" % _df34)
+        _souci34 += 1
+_ouverts34 = []
+for _sh34 in sorted(_g.glob('scripts/*.sh')) + ['ai-manager.sh']:
+    for _n34, _l34 in enumerate(io.open(_sh34, encoding='utf-8'), 1):
+        _c34 = _l34.split('#', 1)[0]
+        if re.search(r'\b(pip|uv pip) install\b', _c34) and 'require-hashes' not in _c34 \
+           and 'install --quiet --upgrade pip' not in _c34:
+            _ouverts34.append(u"%s:%d" % (_sh34, _n34))
+if _ouverts34:
+    bad(u"installation Python HORS verrou : %s" % u', '.join(_ouverts34))
+    _souci34 += 1
+if _souci34 == 0:
+    good(u"Dockerfiles et scripts n'installent QUE depuis des verrous à empreintes")
+
+
+# --- 35. Variables d'environnement retirées en amont --------------------------
+#  POURQUOI — UNE VARIABLE IGNORÉE NE PRODUIT AUCUNE ERREUR.
+#
+#  La v1.8 en a trouvé deux, chacune désactivant une fonction entière sans un
+#  message :
+#    · ENABLE_RAG_WEB_SEARCH / RAG_WEB_SEARCH_ENGINE — renommées par
+#      Open WebUI : la recherche web restait éteinte ;
+#    · EMBEDDING_API_KEY — qu'AnythingLLM ne lit pas pour le moteur
+#      generic-openai : toute l'ingestion documentaire partait sans clé (401).
+#  Et deux plus anciennes, déjà corrigées : N8N_BASIC_AUTH_* (retirées de n8n
+#  1.0, ADR-004) et N8N_RUNNERS_ENABLED (sans effet depuis n8n 2.0).
+#  La liste est EXPLICITE : on n'y met que des noms dont la disparition est
+#  vérifiée dans le code amont, pas des soupçons.
+print(u"\n[35] Variables d'environnement retirées en amont")
+_retirees35 = {
+    u'ENABLE_RAG_WEB_SEARCH': u'Open WebUI lit désormais ENABLE_WEB_SEARCH',
+    u'RAG_WEB_SEARCH_ENGINE': u'Open WebUI lit désormais WEB_SEARCH_ENGINE',
+    u'EMBEDDING_API_KEY': u'AnythingLLM (generic-openai) lit GENERIC_OPEN_AI_EMBEDDING_API_KEY',
+    u'N8N_BASIC_AUTH_ACTIVE': u'retirée de n8n 1.0 (ADR-004)',
+    u'N8N_BASIC_AUTH_USER': u'retirée de n8n 1.0 (ADR-004)',
+    u'N8N_BASIC_AUTH_PASSWORD': u'retirée de n8n 1.0 (ADR-004)',
+    u'N8N_RUNNERS_ENABLED': u'sans effet depuis n8n 2.0',
+}
+_souci35 = 0
+for _fc35 in (u'compose/compose.yml', u'compose/compose.librechat.yml'):
+    _doc35 = yaml.safe_load(io.open(_fc35, encoding='utf-8'))
+    for _svc35, _def35 in (_doc35.get('services') or {}).items():
+        _env35 = _def35.get('environment') or {}
+        _noms35 = _env35.keys() if isinstance(_env35, dict) else [e.split('=')[0] for e in _env35]
+        for _nom35 in _noms35:
+            if _nom35 in _retirees35:
+                bad(u"%s → %s : %s n'est plus lue (%s)"
+                    % (_fc35, _svc35, _nom35, _retirees35[_nom35]))
+                _souci35 += 1
+if _souci35 == 0:
+    good(u"aucun service ne reçoit une variable que son image ne lit plus (%d noms surveillés)"
+         % len(_retirees35))
 
 print(u"\n" + (u"══ TOUTES LES VÉRIFICATIONS PASSENT ══" if ok else u"══ ÉCHECS DÉTECTÉS ══"))
 sys.exit(0 if ok else 1)

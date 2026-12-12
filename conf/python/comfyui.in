@@ -1,0 +1,4 @@
+-r comfyui-upstream-v0.47.3.txt
+torch
+torchvision
+torchaudio

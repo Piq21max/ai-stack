@@ -283,7 +283,7 @@ async def lifespan(_: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title="ai-bus",
-    version="1.0.0",
+    version="1.1.0",
     description=(
         "Bus de capacités de la stack IA locale. Expose la recherche "
         "documentaire, la génération d'image, l'audio et l'accès aux fichiers "
@@ -512,15 +512,23 @@ async def rag_search(req: RagSearchRequest, _: Guarded) -> list[Passage]:
             "Nom de collection invalide : seuls [A-Za-z0-9_-] sont acceptés, "
             "64 caractères au plus.",
         )
+    #  API « query » (Qdrant ≥ 1.10) et non « search ».
+    #  `/points/search` est DÉPRÉCIÉE depuis Qdrant 1.10 au profit de
+    #  `/points/query`, qui la remplace pour tous les usages. Elle répond
+    #  encore en 1.20, mais une route dépréciée est une panne datée : on migre
+    #  pendant qu'on le décide, pas le jour d'une montée de version.
+    #  Différence de forme à connaître : la réponse est {"result": {"points":
+    #  [...]}} et non plus {"result": [...]}.
     res = await qd.post(
-        f"/collections/{collection}/points/search",
+        f"/collections/{collection}/points/query",
         headers=_qdrant_headers(),
-        json={"vector": vector, "limit": req.top_k, "with_payload": True},
+        json={"query": vector, "limit": req.top_k, "with_payload": True},
     )
     if res.status_code != 200:
         raise HTTPException(502, f"Recherche Qdrant impossible : {res.text[:200]}")
 
-    hits = res.json().get("result", [])
+    resultat = res.json().get("result") or {}
+    hits = resultat.get("points", []) if isinstance(resultat, dict) else []
     passages = [
         Passage(
             text=str(h.get("payload", {}).get("text", "")),

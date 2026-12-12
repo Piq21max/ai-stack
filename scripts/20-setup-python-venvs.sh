@@ -35,6 +35,25 @@
 #  qui compte réellement pour torch (plusieurs gigaoctets). Il reste
 #  compatible avec les venvs standards : le venv produit est un venv Python
 #  ordinaire, utilisable avec pip si uv venait à disparaître.
+#
+#  ⚠ DEPUIS v1.8 : TOUT S'INSTALLE DEPUIS UN VERROU (ADR-007)
+#  ---------------------------------------------------------
+#  Chaque venv s'installe depuis conf/python/<nom>.lock.txt — versions exactes
+#  et empreintes SHA-256 exigées (`--require-hashes`). Jusqu'en v1.7, ce
+#  script installait `litellm[proxy]`, `crewai` ou `torch` SANS VERSION, et
+#  prenait ce que PyPI servait ce jour-là. LiteLLM — qui lit .env, donc toutes
+#  les clés cloud — a été compromis deux fois sur PyPI en 2026 : une
+#  installation lancée au mauvais moment aurait exécuté un voleur
+#  d'identifiants, sans rien qui le signale. Les verrous se régénèrent par
+#  scripts/lock-deps.sh, avec un délai de carence de 7 jours.
+#
+#  ⚠ ET LA VERSION DE PYTHON EST IMPOSÉE, PAS DEVINÉE
+#  --------------------------------------------------
+#  10-install-brew-packages.sh installe python@3.12, mais `python3` désigne la
+#  version que Homebrew lie PAR DÉFAUT — 3.13 ou 3.14 selon la date. Les venvs
+#  héritaient donc d'une version de Python que personne n'avait choisie, et que
+#  les verrous (calculés pour ${AI_STACK_PYTHON_VERSION}) ne couvraient pas.
+#  On passe désormais la version explicitement à uv, ou on appelle python3.12.
 # =============================================================================
 
 set -euo pipefail
@@ -48,49 +67,74 @@ export AI_STACK_ROOT
 ais_load_env
 
 ais_assert_macos_arm
-ais_require_cmd python3
+
+PY_VERSION="${AI_STACK_PYTHON_VERSION:-3.12}"
+LOCK_DIR="${AI_STACK_CONF}/python"
 
 # uv est fortement recommandé mais non obligatoire : repli sur pip.
 USE_UV=0
 ais_has uv && USE_UV=1
-[ "${USE_UV}" -eq 0 ] && ais_warn "uv absent (brew install uv) — repli sur pip, plus lent"
+if [ "${USE_UV}" -eq 0 ]; then
+  ais_warn "uv absent (brew install uv) — repli sur pip, plus lent"
+  ais_require_cmd "python${PY_VERSION}" "brew install python@${PY_VERSION}"
+fi
 
 mkdir -p "${AI_STACK_VENVS}"
 
 # -----------------------------------------------------------------------------
-#  FONCTION : création d'un venv et installation de ses dépendances
+#  Version de Python d'un venv, au format « 3.12 ».
 # -----------------------------------------------------------------------------
-#  Le fichier requirements.txt est écrit DANS le venv : `ai-manager.sh update
-#  venvs` le relit pour mettre à jour, sans avoir à mémoriser quoi installer.
+venv_python_version() {
+  "${1}/bin/python" -c 'import sys; print("%d.%d" % sys.version_info[:2])' 2>/dev/null || true
+}
+
+# -----------------------------------------------------------------------------
+#  FONCTION : création d'un venv et installation DEPUIS SON VERROU
+# -----------------------------------------------------------------------------
+#  Une empreinte du verrou appliqué est écrite dans le venv (.ai-stack-lock) :
+#  `ai-manager.sh doctor` la compare au verrou du dépôt et signale un venv
+#  resté sur un ancien verrou — la dérive la plus courante après un `git pull`.
 create_venv() {
-  local name="${1}" requirements="${2}"
+  local name="${1}"
   local venv="${AI_STACK_VENVS}/${name}"
+  local lock="${LOCK_DIR}/${name}.lock.txt"
 
   ais_header "Environnement Python : ${name}"
+  [ -f "${lock}" ] || ais_die 66 "Verrou introuvable : ${lock}
+       → scripts/lock-deps.sh ${name}"
 
+  # Un venv créé avec une autre version de Python que celle du verrou ne peut
+  # pas être réparé en place : on le dit, et on donne la manœuvre.
   if [ -d "${venv}" ]; then
-    ais_info "Déjà présent : ${venv}"
+    local have
+    have="$(venv_python_version "${venv}")"
+    if [ -n "${have}" ] && [ "${have}" != "${PY_VERSION}" ]; then
+      ais_die 78 "${venv} utilise Python ${have}, le verrou vise ${PY_VERSION}.
+       Supprimez-le puis relancez ce script :
+           rm -rf \"${venv}\" && ${AI_STACK_ROOT}/scripts/20-setup-python-venvs.sh"
+    fi
+    ais_info "Déjà présent : ${venv} (Python ${have:-?})"
   else
-    ais_info "Création de ${venv}"
+    ais_info "Création de ${venv} (Python ${PY_VERSION})"
     if [ "${USE_UV}" -eq 1 ]; then
-      uv venv "${venv}"
+      # uv télécharge lui-même l'interpréteur demandé s'il est absent.
+      uv venv --python "${PY_VERSION}" "${venv}"
     else
-      python3 -m venv "${venv}"
+      "python${PY_VERSION}" -m venv "${venv}"
     fi
   fi
 
-  # Le requirements est conservé pour les mises à jour ultérieures.
-  printf '%s\n' "${requirements}" > "${venv}/requirements.txt"
-
-  ais_info "Installation des dépendances…"
+  ais_info "Installation depuis le verrou ($(grep -cE '^[A-Za-z0-9]' "${lock}") paquets, empreintes exigées)…"
   if [ "${USE_UV}" -eq 1 ]; then
-    # VIRTUAL_ENV indique à uv quel environnement cibler.
-    VIRTUAL_ENV="${venv}" uv pip install --python "${venv}/bin/python" \
-      -r "${venv}/requirements.txt"
+    #  `sync` et non `install` : le venv devient EXACTEMENT le verrou — un
+    #  paquet ajouté à la main entre-temps est retiré, au lieu de survivre
+    #  sans que rien ne le dise.
+    uv pip sync --python "${venv}/bin/python" --require-hashes "${lock}"
   else
-    "${venv}/bin/pip" install --quiet --upgrade pip setuptools wheel
-    "${venv}/bin/pip" install -r "${venv}/requirements.txt"
+    "${venv}/bin/pip" install --quiet --upgrade pip
+    "${venv}/bin/pip" install --require-hashes -r "${lock}"
   fi
+  ais_lock_fingerprint "${lock}" > "${venv}/.ai-stack-lock"
   ais_ok "${name} prêt"
 }
 
@@ -100,14 +144,8 @@ create_venv() {
 #  `litellm[proxy]` tire fastapi, uvicorn, la gestion des clés virtuelles et
 #  le client Prisma. Sans l'extra `[proxy]`, seule la bibliothèque cliente est
 #  installée et la commande `litellm` n'existe pas.
-create_venv litellm "$(cat <<'REQ'
-litellm[proxy]
-prisma
-psycopg2-binary
-redis
-gunicorn
-REQ
-)"
+#  Contenu voulu : conf/python/litellm.in — versions exactes : litellm.lock.txt
+create_venv litellm
 
 # Génération du client Prisma : LiteLLM en a besoin pour parler à PostgreSQL.
 # Cette étape télécharge un moteur binaire ; la faire ici évite un premier
@@ -124,24 +162,14 @@ fi
 #  mlx-lm fournit à la fois la bibliothèque et l'exécutable `mlx_lm.server`.
 #  huggingface_hub sert au téléchargement des poids via `ai-manager.sh models
 #  pull --mlx`.
-create_venv mlx "$(cat <<'REQ'
-mlx
-mlx-lm
-huggingface_hub
-REQ
-)"
+create_venv mlx
 
 # =============================================================================
 #  3. AUDIO — mlx-audio (transcription + synthèse, natif Metal)
 # =============================================================================
 #  Un seul paquet couvre les deux sens et expose l'API OpenAI : l'audio entre
 #  donc dans la stack par la même porte que le texte, sans adaptateur.
-create_venv audio "$(cat <<'REQ'
-mlx
-mlx-audio
-huggingface_hub
-REQ
-)"
+create_venv audio
 
 # =============================================================================
 #  4. AGENTS — CrewAI / LangChain
@@ -150,58 +178,57 @@ REQ
 #  d'une exécution déclenchée par WatchPaths, puis le processus se termine.
 #  C'est précisément pourquoi leur poids d'import (plusieurs centaines de Mo)
 #  est acceptable ici alors qu'il ne le serait pas dans un démon résident.
-create_venv agents "$(cat <<'REQ'
-crewai
-crewai-tools
-langchain
-langchain-openai
-langchain-community
-openai
-httpx
-python-dotenv
-REQ
-)"
+create_venv agents
 
 # =============================================================================
 #  5. COMFYUI — génération d'images
 # =============================================================================
-#  ComfyUI se distribue par clonage git, pas par PyPI : on clone puis on
-#  installe ses dépendances dans le venv dédié.
-ais_header "ComfyUI"
+#  ComfyUI se distribue par clonage git, pas par PyPI.
+#
+#  ⚠ LE CLONE EST ÉPINGLÉ SUR UNE ÉTIQUETTE (COMFYUI_REF), PAS SUR LA BRANCHE.
+#    Jusqu'en v1.7 on clonait la branche principale puis on faisait
+#    `git pull` à chaque passage : le code exécuté changeait sans que
+#    personne ne le décide, et ses dépendances avec. Désormais le code ET les
+#    dépendances sont figés ensemble : conf/python/comfyui.lock.txt est calculé
+#    à partir du requirements.txt de CETTE étiquette, recopié à côté sous le nom
+#    comfyui-upstream-<étiquette>.txt. Changer COMFYUI_REF sans régénérer le
+#    verrou est refusé plus bas.
+ais_header "ComfyUI ${COMFYUI_REF}"
+ais_require_vars COMFYUI_REF COMFYUI_REPO
 
 if [ -d "${COMFYUI_SRC}/.git" ]; then
-  ais_info "Dépôt déjà cloné — mise à jour"
-  git -C "${COMFYUI_SRC}" pull --ff-only || ais_warn "Mise à jour ignorée (modifications locales ?)"
+  current_ref="$(git -C "${COMFYUI_SRC}" describe --tags --exact-match 2>/dev/null || echo '?')"
+  if [ "${current_ref}" != "${COMFYUI_REF}" ]; then
+    ais_info "Dépôt présent en ${current_ref} — passage à ${COMFYUI_REF}"
+    git -C "${COMFYUI_SRC}" fetch --depth 1 origin tag "${COMFYUI_REF}"
+    git -C "${COMFYUI_SRC}" checkout --quiet "${COMFYUI_REF}" \
+      || ais_die 1 "Bascule vers ${COMFYUI_REF} impossible (modifications locales ?)
+       → git -C \"${COMFYUI_SRC}\" status"
+  else
+    ais_ok "Dépôt déjà en ${COMFYUI_REF}"
+  fi
 else
-  ais_info "Clonage de ComfyUI dans ${COMFYUI_SRC}"
+  ais_info "Clonage de ComfyUI ${COMFYUI_REF} dans ${COMFYUI_SRC}"
   mkdir -p "$(dirname "${COMFYUI_SRC}")"
-  git clone --depth 1 https://github.com/comfyanonymous/ComfyUI.git "${COMFYUI_SRC}"
+  git clone --depth 1 --branch "${COMFYUI_REF}" "${COMFYUI_REPO}" "${COMFYUI_SRC}"
 fi
 
-# Le venv est créé séparément parce que ComfyUI fournit son propre
-# requirements.txt, que l'on ne veut pas réécrire.
-if [ ! -d "${COMFYUI_VENV}" ]; then
-  ais_info "Création de ${COMFYUI_VENV}"
-  if [ "${USE_UV}" -eq 1 ]; then uv venv "${COMFYUI_VENV}"; else python3 -m venv "${COMFYUI_VENV}"; fi
+#  Le verrou doit avoir été calculé sur les dépendances de CETTE étiquette.
+upstream_copy="${LOCK_DIR}/comfyui-upstream-${COMFYUI_REF}.txt"
+[ -f "${upstream_copy}" ] || ais_die 78 "COMFYUI_REF=${COMFYUI_REF} mais aucun verrou n'a été calculé pour cette étiquette
+       (attendu : ${upstream_copy}).
+       Copiez ${COMFYUI_SRC}/requirements.txt sous ce nom, pointez
+       conf/python/comfyui.in dessus, puis :  scripts/lock-deps.sh comfyui"
+if ! cmp -s "${upstream_copy}" "${COMFYUI_SRC}/requirements.txt"; then
+  ais_die 78 "Le requirements.txt de ComfyUI ${COMFYUI_REF} diffère de la copie verrouillée
+       (${upstream_copy}). Le verrou ne décrit plus ce que ComfyUI attend.
+       → recopiez-le, puis :  scripts/lock-deps.sh comfyui"
 fi
 
-ais_info "Installation de PyTorch avec support Metal (MPS)"
 # ⚠ Sur Apple Silicon, la roue PyPI standard de torch inclut déjà le backend
 #   MPS : il ne faut SURTOUT PAS ajouter d'index CUDA, qui livrerait une
-#   version incompatible.
-if [ "${USE_UV}" -eq 1 ]; then
-  VIRTUAL_ENV="${COMFYUI_VENV}" uv pip install --python "${COMFYUI_VENV}/bin/python" \
-    torch torchvision torchaudio
-  VIRTUAL_ENV="${COMFYUI_VENV}" uv pip install --python "${COMFYUI_VENV}/bin/python" \
-    -r "${COMFYUI_SRC}/requirements.txt"
-else
-  "${COMFYUI_VENV}/bin/pip" install --quiet --upgrade pip setuptools wheel
-  "${COMFYUI_VENV}/bin/pip" install torch torchvision torchaudio
-  "${COMFYUI_VENV}/bin/pip" install -r "${COMFYUI_SRC}/requirements.txt"
-fi
-
-# Copie du requirements pour que `ai-manager.sh update venvs` sache quoi faire.
-cp "${COMFYUI_SRC}/requirements.txt" "${COMFYUI_VENV}/requirements.txt"
+#   version incompatible. Le verrou ne référence que PyPI.
+create_venv comfyui
 
 # Vérification que MPS est bien disponible : c'est LE test qui distingue une
 # installation utilisable d'une installation qui tournera sur CPU.
@@ -262,8 +289,9 @@ cat <<AIDE
 
   ENVIRONNEMENTS PRÊTS.
 
-  Mise à jour ultérieure de tous les venvs :
-      ai-manager.sh update venvs
+  Mise à jour ultérieure de tous les venvs (depuis les verrous) :
+      scripts/lock-deps.sh          # recalcule les verrous (carence 7 j)
+      ai-manager.sh update venvs    # applique
 
   Étape suivante :
       ai-manager.sh secrets init

@@ -142,6 +142,27 @@ export OLLAMA_CONTEXT_LENGTH
 # par LiteLLM.
 export OLLAMA_ORIGINS
 
+# Pas d'inférence distante par Ollama lui-même (modèles « :cloud ») : elle
+# sortirait de la machine par la voie « locale », comptée à 0 $ par LiteLLM.
+# Voir .env.example, OLLAMA_NO_CLOUD.
+export OLLAMA_NO_CLOUD
+
+# -----------------------------------------------------------------------------
+#  VERSION MINIMALE D'OLLAMA
+# -----------------------------------------------------------------------------
+#  ⚠ Le catalogue v1.8 (Qwen3.5 / Qwen3.6) exige Ollama 0.30 ou plus. Homebrew
+#    ne fige pas les versions : une machine installée avant 2026 peut avoir un
+#    Ollama trop ancien, qui refuse ces modèles au chargement — avec un message
+#    sur l'ARCHITECTURE du modèle, pas sur la version d'Ollama. On le dit avant.
+ollama_version="$(ollama --version 2>/dev/null | sed -n 's/.*version is \([0-9][0-9.]*\).*/\1/p' | head -n1)"
+if [ -n "${ollama_version}" ]; then
+  if ! printf '%s\n%s\n' "${OLLAMA_MIN_VERSION}" "${ollama_version}" | sort -V -C 2>/dev/null; then
+    ais_warn "Ollama ${ollama_version} est antérieur à ${OLLAMA_MIN_VERSION} : les modèles
+       Qwen3.5 / Qwen3.6 du catalogue refuseront de se charger.
+       → ai-manager.sh update ollama"
+  fi
+fi
+
 # Journalisation détaillée uniquement si le CLI est en mode debug.
 if [ "${AI_STACK_LOG_LEVEL:-info}" = "debug" ]; then
   export OLLAMA_DEBUG=1

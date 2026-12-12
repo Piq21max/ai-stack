@@ -11,3 +11,7 @@ Chaque ADR répond à une question qu'on se reposera dans six mois :
 | 004 | n8n 1.x — l'authentification basique n'existe plus | une protection déclarée qui n'existait pas |
 | 005 | Tout contrôle doit pouvoir échouer | la règle née des deux relectures |
 | 006 | Scénario B — LibreChat consomme le bus | pourquoi son pipeline RAG natif est refusé, et ce que cela coûte |
+| 007 | Chaîne d'approvisionnement — verrous, empreintes, délai de carence | LiteLLM compromis deux fois sur PyPI en 2026 ; ce qui l'aurait arrêté |
+| 008 | Tests automatiques et installation simulée | prouver l'installation sans Mac neuf, et les limites de cette preuve |
+| 009 | Licences — inventaire exact, Redis remplacé par Valkey | la promesse « 100 % permissif » était fausse ; ce qui est corrigé, ce qui est assumé |
+| 010 | Montées de version majeures de la v1.8 | n8n 1 → 3, Qwen3 → Qwen3.5/3.6, Meilisearch : pourquoi et comment |
